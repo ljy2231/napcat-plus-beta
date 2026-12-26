@@ -13,7 +13,7 @@ ROOT = Path(__file__).parent
 spec = importlib.util.spec_from_file_location('install_mirrors', ROOT / 'install-mirrors.py')
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
-IMAGE = m.OFFICIAL + ':v0.5.5'
+IMAGE = m.OFFICIAL + ':v0.6.1'
 D = 'sha256:' + 'a' * 64
 HTTP = 'http://mirror.test:5000/'
 C = 'sha256:' + 'b' * 64
@@ -27,12 +27,12 @@ class MirrorsTests(unittest.TestCase):
         self.assertEqual(base64.b64encode(gzip.compress((ROOT / 'install-mirrors.py').read_bytes(), mtime=0)).decode(), payload)
 
     def test_fixed_project_and_paths(self):
-        self.assertEqual(m.image_version(IMAGE), 'v0.5.5')
-        for value in ['ghcr.io/other/image:v0.5.5', m.OFFICIAL + ':latest', m.OFFICIAL + ':v01.2.3', m.OFFICIAL + ':v1.2.3/evil']:
+        self.assertEqual(m.image_version(IMAGE), 'v0.6.1')
+        for value in ['ghcr.io/ljy2231/napcat-plus:v0.5.6', 'ghcr.io/other/image:v0.6.1', m.OFFICIAL + ':latest', m.OFFICIAL + ':v01.2.3', m.OFFICIAL + ':v1.2.3/evil']:
             with self.assertRaises(ValueError): m.image_version(value)
         self.assertEqual(m.CANDIDATES[0], 'https://hub.002230.xyz:50000/')
-        self.assertIn('/v2/ghcr.io/ljy2231/napcat-plus/', m.object_url(m.CANDIDATES[0], 'manifests', D))
-        self.assertIn('/v2/ljy2231/napcat-plus/', m.object_url(m.CANDIDATES[2], 'manifests', D))
+        self.assertIn('/v2/ghcr.io/ljy2231/napcat-plus-beta/', m.object_url(m.CANDIDATES[0], 'manifests', D))
+        self.assertIn('/v2/ljy2231/napcat-plus-beta/', m.object_url(m.CANDIDATES[2], 'manifests', D))
         with self.assertRaises(ValueError): m.object_url(HTTP, 'blobs', D)
         with self.assertRaises(ValueError): m.object_url(m.CANDIDATES[0], '../evil', D)
 
@@ -66,14 +66,14 @@ class MirrorsTests(unittest.TestCase):
 
     def test_https_native_identity_version_then_official_tag(self):
         manifest = {'schemaVersion': 2, 'mediaType': m.TYPES[2], 'config': {'digest': C}}
-        for mirror, repo in [(m.CANDIDATES[0], 'hub.002230.xyz:50000/ghcr.io/ljy2231/napcat-plus'),
-                             (m.CANDIDATES[2], 'ghcr.nju.edu.cn/ljy2231/napcat-plus')]:
+        for mirror, repo in [(m.CANDIDATES[0], 'hub.002230.xyz:50000/ghcr.io/ljy2231/napcat-plus-beta'),
+                             (m.CANDIDATES[2], 'ghcr.nju.edu.cn/ljy2231/napcat-plus-beta')]:
             reference = repo + '@' + D
             with self.subTest(mirror=mirror), tempfile.TemporaryDirectory() as root, \
                     patch.object(m, 'official_manifest', return_value=D), \
                     patch.object(m, 'verified_manifest', return_value=(b'', manifest)), \
                     patch.object(m, 'inspect_identity') as inspect, \
-                    patch.object(m, 'run', side_effect=['', '["NAPCAT_PLUS_VERSION=0.5.5"]', '']) as run:
+                    patch.object(m, 'run', side_effect=['', '["NAPCAT_PLUS_VERSION=0.6.1"]', '']) as run:
                 m.pull(IMAGE, mirror, self.probe_file(root, mirror))
                 self.assertEqual(run.call_args_list[0].args[0], ['pull', reference])
                 self.assertFalse(run.call_args_list[0].kwargs['capture'])

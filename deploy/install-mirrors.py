@@ -2,7 +2,7 @@
 """Self-contained verified installer mirror transport; no remote Python imports.
 
 Regenerate the installer copy with: python3 deploy/install-mirrors.py sync
-Only public official Napcat-Plus stable images are accepted. No Docker daemon
+Only public official Napcat-Plus Beta images are accepted. No Docker daemon
 configuration is changed, and no image layer is extracted on the host.
 """
 import argparse
@@ -23,8 +23,9 @@ import time
 from urllib.parse import urlsplit
 
 CANDIDATES = ('https://hub.002230.xyz:50000/', 'https://hub.mcydc.xyz/', 'https://ghcr.nju.edu.cn/', 'https://ghcr.dockerproxy.net/')
-MIRROR_REPOS = {url: ('ghcr.io/ljy2231/napcat-plus' if index < 2 else 'ljy2231/napcat-plus') for index, url in enumerate(CANDIDATES)}
-OFFICIAL = 'ghcr.io/ljy2231/napcat-plus'
+REPO = 'ljy2231/napcat-plus-beta'
+OFFICIAL = 'ghcr.io/' + REPO
+MIRROR_REPOS = {url: (OFFICIAL if index < 2 else REPO) for index, url in enumerate(CANDIDATES)}
 DIGEST = re.compile(r'^sha256:[0-9a-f]{64}$')
 TYPES = ('application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json',
          'application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json')
@@ -34,7 +35,7 @@ HEADERS = {'Accept': ', '.join(TYPES), 'Accept-Encoding': 'identity', 'User-Agen
 def image_version(image):
     match = re.fullmatch(re.escape(OFFICIAL) + r':v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', image)
     if not match:
-        raise ValueError('镜像站仅支持官方 vX.Y.Z 镜像；自定义镜像请使用 direct')
+        raise ValueError('镜像站仅支持 Beta vX.Y.Z 镜像；自定义镜像请使用 direct')
     return image.rsplit(':', 1)[1]
 
 
@@ -94,12 +95,12 @@ def get_bytes(url, limit=1048576, headers=None, expected=None):
 
 def official_manifest(image):
     version = image_version(image)
-    data, _, _ = get_bytes('https://ghcr.io/token?service=ghcr.io&scope=repository:ljy2231/napcat-plus:pull', 32768,
+    data, _, _ = get_bytes(f'https://ghcr.io/token?service=ghcr.io&scope=repository:{REPO}:pull', 32768,
                           {'Accept': 'application/json', 'Accept-Encoding': 'identity', 'User-Agent': 'Napcat-Plus-Installer'})
     token = json.loads(data).get('token')
     if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9._~+/=-]{1,16384}', token):
         raise ValueError('invalid official registry token')
-    data, headers, digest = get_bytes('https://ghcr.io/v2/ljy2231/napcat-plus/manifests/' + version,
+    data, headers, digest = get_bytes(f'https://ghcr.io/v2/{REPO}/manifests/{version}',
                                       headers={**HEADERS, 'Authorization': 'Bearer ' + token})
     manifest = json.loads(data)
     if headers.get('docker-content-digest') != digest or manifest.get('schemaVersion') != 2 or manifest.get('mediaType') not in TYPES:

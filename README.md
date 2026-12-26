@@ -1,4 +1,4 @@
-# Napcat-Plus
+# Napcat-Plus Beta
 
 基于 NapCatQQ 的自托管 QQ 机器人增强控制台，提供登录诊断、内置 GSCore 连接管理、插件管理和中文 WebUI。
 
@@ -9,10 +9,10 @@
 需要 Linux amd64、Docker 和 Docker Compose，以及 Docker 和安装目录的写入权限（通常使用 root）。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deploy/install.sh | bash
 ```
 
-脚本会拉取官方 GHCR 镜像、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。默认端口 `6099`，数据保存在 `/opt/napcat-plus` 下的 `qq/`、`config/`、`plugins/`。
+脚本会拉取 `ghcr.io/ljy2231/napcat-plus-beta:v0.6.1`、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。默认端口 `6100`，数据保存在 `/opt/napcat-plus-beta` 下的 `qq/`、`config/`、`plugins/`。
 
 默认直连官方 GHCR。生成或沿用 Token 后，交互终端会询问「是否使用镜像站拉取（y/N）」；选择 `y` 后检测候选站，列出可用状态和耗时，再输入序号选择，`0` 使用官方直连。通过 `curl | bash` 安装时从 `/dev/tty` 读取选择，不读取管道中的脚本内容；没有交互终端时默认直连。
 
@@ -22,13 +22,13 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/ins
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `NAPCAT_PLUS_PORT` | `6099` | 宿主端口 |
-| `NAPCAT_PLUS_DIR` | `/opt/napcat-plus` | 安装及数据目录 |
+| `NAPCAT_PLUS_PORT` | `6100` | 宿主端口 |
+| `NAPCAT_PLUS_DIR` | `/opt/napcat-plus-beta` | 安装及数据目录 |
 | `NAPCAT_PLUS_BIND` | `0.0.0.0` | 监听地址，反向代理后可设为 `127.0.0.1` |
-| `NAPCAT_PLUS_IMAGE` | 脚本固定的正式版本 | 指定容器镜像和版本 |
+| `NAPCAT_PLUS_IMAGE` | `ghcr.io/ljy2231/napcat-plus-beta:v0.6.1` | 指定容器镜像和版本 |
 | `NAPCAT_PLUS_MIRROR` | 交互询问，无终端时直连 | `direct` 或列表中候选站的完整 URL，用于无人值守安装 |
 
-重复安装会保留数据和 Token，但会重写 Compose 文件，覆盖手动修改的 Compose 配置。
+Beta 的 Compose 项目名和容器名均为 `napcat-plus-beta`。请勿与正式版共用数据目录或启用正式版宿主更新器。重复安装会保留数据和 Token，但会重写 Compose 文件，覆盖手动修改的 Compose 配置。
 
 ## 使用与更新
 
@@ -37,8 +37,8 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/ins
 - **升级**：先停止实例并备份三个数据目录，再指定目标版本重新安装：
 
 ```bash
-NAPCAT_PLUS_IMAGE='ghcr.io/ljy2231/napcat-plus:<目标版本标签>' \
-  bash -c "$(curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh)"
+NAPCAT_PLUS_IMAGE='ghcr.io/ljy2231/napcat-plus-beta:<目标版本标签>' \
+  bash -c "$(curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deploy/install.sh)"
 ```
 
 固定版本不会随 `docker compose pull` 自动切换版本号。不要让新旧实例同时使用同一 QQ 数据；回滚前停止新实例，并确认数据格式兼容。默认禁用上游在线更新，避免覆盖本项目功能。
@@ -46,7 +46,7 @@ NAPCAT_PLUS_IMAGE='ghcr.io/ljy2231/napcat-plus:<目标版本标签>' \
 停止并删除默认安装的容器（保留数据）：
 
 ```bash
-docker compose -f /opt/napcat-plus/compose.yaml down
+docker compose -f /opt/napcat-plus-beta/compose.yaml down
 ```
 
 自定义安装目录时请调整路径。彻底卸载前先备份，再自行删除数据目录；不要使用全局 Docker 清理命令。

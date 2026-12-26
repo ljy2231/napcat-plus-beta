@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Napcat-Plus one-command installer.
+# Napcat-Plus Beta one-command installer.
 #
-#   curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deploy/install.sh | bash
 #
 # Environment overrides:
-#   NAPCAT_PLUS_IMAGE  image reference (default ghcr.io/ljy2231/napcat-plus:v0.5.6)
-#   NAPCAT_PLUS_DIR    install directory (default /opt/napcat-plus)
-#   NAPCAT_PLUS_PORT   host port for the WebUI (default 6099)
+#   NAPCAT_PLUS_IMAGE  image reference (default ghcr.io/ljy2231/napcat-plus-beta:v0.6.1)
+#   NAPCAT_PLUS_DIR    install directory (default /opt/napcat-plus-beta)
+#   NAPCAT_PLUS_PORT   host port for the WebUI (default 6100)
 #   NAPCAT_PLUS_BIND   host bind address (default 0.0.0.0; use 127.0.0.1 behind a proxy)
 #   NAPCAT_PLUS_TOKEN  existing WebUI token to reuse instead of generating one
 #   NAPCAT_PLUS_MIRROR direct (default without TTY), official, or a supported mirror URL
@@ -15,12 +15,12 @@
 set -euo pipefail
 
 # BEGIN EMBEDDED INSTALL MIRRORS
-MIRROR_HELPER_GZIP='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'
+MIRROR_HELPER_GZIP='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'
 # END EMBEDDED INSTALL MIRRORS
 
-IMAGE="${NAPCAT_PLUS_IMAGE:-ghcr.io/ljy2231/napcat-plus:v0.5.6}"
-DIR="${NAPCAT_PLUS_DIR:-/opt/napcat-plus}"
-PORT="${NAPCAT_PLUS_PORT:-6099}"
+IMAGE="${NAPCAT_PLUS_IMAGE:-ghcr.io/ljy2231/napcat-plus-beta:v0.6.1}"
+DIR="${NAPCAT_PLUS_DIR:-/opt/napcat-plus-beta}"
+PORT="${NAPCAT_PLUS_PORT:-6100}"
 BIND="${NAPCAT_PLUS_BIND:-0.0.0.0}"
 
 say() { printf '%s\n' "$*"; }
@@ -30,7 +30,7 @@ fail() { printf '错误: %s\n' "$*" >&2; exit 1; }
 # non-version tags retain their existing behavior.
 verify_image_version() {
   local ref="$1" tag_version actual
-  [[ "$ref" == ghcr.io/ljy2231/napcat-plus:* ]] || return 0
+  [[ "$ref" == ghcr.io/ljy2231/napcat-plus-beta:* ]] || return 0
   tag_version="${ref##*:}"
   tag_version="${tag_version#v}"
   [[ "$tag_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
@@ -77,7 +77,7 @@ read_existing_env() {
   (( seen_token == 1 )) || fail "$ENV_FILE 中缺少 WEBUI_TOKEN。"
 }
 
-say "=== Napcat-Plus 一键安装 ==="
+say "=== Napcat-Plus Beta 一键安装 ==="
 
 # --- prerequisites -----------------------------------------------------------
 command -v docker >/dev/null 2>&1 || fail "未找到 docker。请先安装 Docker: https://docs.docker.com/engine/install/"
@@ -101,9 +101,7 @@ fi
 umask 077
 mkdir -p "$DIR" || fail "无法创建安装目录 $DIR；请用 root 运行或先授予目录写权限。"
 DIR="$(cd "$DIR" && pwd -P)"
-if [[ "$DIR" == /opt/napcat-plus && ( -f /etc/napcat-docker-updater/policy.json || -d /var/lib/napcat-updater-setup ) ]]; then
-  fail "此安装已由网页更新器接管或有未完成的启用记录；请使用网页更新，不要用安装器覆盖 Compose。"
-fi
+[[ "$DIR" != /opt/napcat-plus ]] || fail '不能将 Beta 安装到正式版默认数据目录，请使用独立目录。'
 mkdir -p "$DIR/qq" "$DIR/config" "$DIR/plugins"
 cd "$DIR"
 
@@ -150,7 +148,7 @@ fi
 case "$MIRROR" in
   direct|official) MIRROR='direct' ;;
   select|https://hub.002230.xyz:50000|https://hub.002230.xyz:50000/|https://hub.mcydc.xyz|https://hub.mcydc.xyz/|https://ghcr.nju.edu.cn|https://ghcr.nju.edu.cn/|https://ghcr.dockerproxy.net|https://ghcr.dockerproxy.net/)
-    [[ "$IMAGE" =~ ^ghcr\.io/ljy2231/napcat-plus:v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail '镜像站仅支持官方 vX.Y.Z 镜像；自定义镜像请使用 NAPCAT_PLUS_MIRROR=direct。'
+    [[ "$IMAGE" =~ ^ghcr\.io/ljy2231/napcat-plus-beta:v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail '镜像站仅支持 Beta vX.Y.Z 镜像；自定义镜像请使用 NAPCAT_PLUS_MIRROR=direct。'
     command -v python3 >/dev/null 2>&1 || fail '使用镜像站需要 Python 3；可安装 Python 3 或设置 NAPCAT_PLUS_MIRROR=direct。'
     MIRROR_TMP="$(mktemp -d /tmp/napcat-install-mirror.XXXXXXXX)"
     python3 -c 'import base64,gzip,sys; from pathlib import Path; Path(sys.argv[1]).write_bytes(gzip.decompress(base64.b64decode(sys.argv[2])))' "$MIRROR_TMP/helper.py" "$MIRROR_HELPER_GZIP" || fail '无法准备镜像站检测工具。'
@@ -197,12 +195,12 @@ verify_image_version "$IMAGE"
 
 # Do not overwrite an existing Compose deployment until the new image is verified.
 cat > "$DIR/compose.yaml" <<EOF
-name: napcat-plus
+name: napcat-plus-beta
 services:
   napcat:
     image: ${IMAGE}
-    container_name: napcat-plus
-    hostname: napcat-plus
+    container_name: napcat-plus-beta
+    hostname: napcat-plus-beta
     restart: unless-stopped
     env_file:
       - .env
@@ -241,7 +239,7 @@ IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 
 if (( READY == 1 )); then
   say ""
-  say "✅ Napcat-Plus 已启动"
+  say "✅ Napcat-Plus Beta 已启动"
 else
   say ""
   say "⚠️  WebUI 尚未响应，查看日志: ${DC[*]} -f $DIR/compose.yaml logs -f"
@@ -260,5 +258,4 @@ say "  更新    : ${DC[*]} -f $DIR/compose.yaml pull && ${DC[*]} -f $DIR/compos
 say "  日志    : ${DC[*]} -f $DIR/compose.yaml logs -f"
 say ""
 say "注意：不要执行 down -v；数据在 ${DIR} 的绑定目录中，删除容器不会清除账号数据。"
-say "网页在线更新需要在 Linux 宿主机首次启用：参阅 deploy/docker-updater/README.md（0.5.3）。"
-say "启用脚本：https://raw.githubusercontent.com/ljy2231/Napcat-Plus/v0.5.3/deploy/enable-updates.sh"
+say "升级 Beta 请备份数据后重新运行 Beta 安装脚本，不要启用正式版宿主更新器。"
