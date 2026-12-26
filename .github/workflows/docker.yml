@@ -12,7 +12,7 @@ on:
       version:
         description: Console version embedded in the image
         type: string
-        default: 0.5.3
+        default: 0.6.1
 
 permissions:
   contents: read
@@ -34,12 +34,15 @@ jobs:
 
       - name: Resolve version
         id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             VERSION="${GITHUB_REF#refs/tags/v}"
           else
-            VERSION="${{ inputs.version }}"
+            VERSION="$INPUT_VERSION"
           fi
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Building console version: ${VERSION}"
 
@@ -87,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           trap 'docker rm -f verify >/dev/null 2>&1 || true' EXIT
-          docker run -d --name verify -e WEBUI_TOKEN=verify-token-not-for-use -p 16099:6099 napcat-plus:verify
+          docker run -d --name verify -e WEBUI_TOKEN=verify-token-not-for-use -p 127.0.0.1:16099:6099 napcat-plus:verify
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:16099/webui/ >/dev/null 2>&1; then
               break
