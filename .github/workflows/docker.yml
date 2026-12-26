@@ -68,7 +68,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=Napcat-Plus
             org.opencontainers.image.description=NapCat-based QQ bot console with reliable login, built-in GSCore bridge and diagnostics
-            org.opencontainers.image.licenses=LicenseRef-NapCat
+            org.opencontainers.image.licenses=MIT
 
       - uses: docker/build-push-action@v6
         with:

@@ -15,7 +15,8 @@ RUN pnpm run build:webui && pnpm run build:shell && pnpm run build:plugin-builti
 FROM ${QQ_RUNTIME}
 ARG CONSOLE_VERSION=0.6.1
 LABEL org.opencontainers.image.title="Napcat-Plus" \
-      org.opencontainers.image.source="https://github.com/ljy2231/Napcat-Plus"
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.source="https://github.com/ljy2231/napcat-plus-beta"
 COPY --from=build /src/packages/napcat-shell/dist/ /app/napcat/
 COPY deploy/prepare-runtime.py /usr/local/share/napcat-plus/prepare-runtime.py
 RUN python3 /usr/local/share/napcat-plus/prepare-runtime.py

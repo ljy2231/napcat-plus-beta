@@ -102,5 +102,6 @@ QQ 侧状态显示默认开启，QQ 登录后在任意群聊或私聊发送 `#na
 - 原生 QQ 环境、账号风控及平台变化可能影响可用性，单元测试不能替代真实环境验证。
 - 详细改造和测试边界见 [改造说明](docs/console-changes.md)；问题反馈请到 [Issues](https://github.com/ljy2231/Napcat-Plus/issues)，并隐去账号、Token 和二维码等敏感信息。
 - 基线为 [ljy2231/NapCatQQ@72912f2](https://github.com/ljy2231/NapCatQQ/commit/72912f293924f43463b5976b01fc094a8ae11481)，原项目为 [NapNeko/NapCatQQ](https://github.com/NapNeko/NapCatQQ)，Copyright © 2024 Mlikiowa。
-- 保留 [上游许可证](LICENSE) 与第三方版权声明。**本项目不是 MIT/Apache 项目**；修改、发布及二次分发必须满足原许可证与另行取得的授权，不授予超出上游的权利。
+- Napcat-Plus Beta 采用 [MIT 许可证](LICENSE)。使用、修改或分发本项目时，请保留版权声明和许可文本。
+- 本许可不改变上游原项目的许可。QQ 客户端、第三方依赖及带有独立许可证的组件仍适用各自的许可条款。
 - 本项目部分代码由 AI 编写。
