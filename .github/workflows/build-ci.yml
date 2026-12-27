@@ -71,6 +71,7 @@ jobs:
           test ! -e /opt/napcat-plus-beta
           test ! -e /etc/napcat-plus-beta-updater
           test ! -e /opt/napcat-plus
+          sudo stat -c '%a %U:%G %n' /opt /usr/local /usr/local/libexec /etc/systemd/system /var/lib /root || true
           token=$(openssl rand -hex 24)
           echo "::add-mask::$token"
           mode=auto

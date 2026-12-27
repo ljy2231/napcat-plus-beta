@@ -97,6 +97,18 @@ def check_compose_version(value):
         raise SetupError('Docker Compose >= 2.20.0 is required for include')
 
 
+def check_trusted(path):
+    try:
+        u.trusted_path(path)
+    except ValueError:
+        # Only report the fixed host path, never file contents or Docker output.
+        for part in (path, *path.parents):
+            info = part.lstat()
+            if stat.S_ISLNK(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                raise SetupError(f'unsafe ownership or permissions: {part} (uid={info.st_uid}, mode={stat.S_IMODE(info.st_mode):04o})') from None
+        raise SetupError('untrusted installation path') from None
+
+
 def check_host():
     if os.geteuid() != 0 or not Path('/run/systemd/system').is_dir():
         raise SetupError('root and an active systemd host are required')
@@ -115,9 +127,9 @@ def check_host():
             if existing.is_symlink():
                 raise SetupError('unsafe symlink in installation path')
             existing = existing.parent
-        u.trusted_path(existing)
+        check_trusted(existing)
     for path in (OLD_COMPOSE, DATA / '.env'):
-        u.trusted_path(path)
+        check_trusted(path)
         if not path.is_file():
             raise SetupError('the official one-command installation was not found')
     for path in (ETC, STATE, PROGRAM, SOCKET_DIR, JOURNAL,
@@ -128,7 +140,7 @@ def check_host():
         source = HERE / name
         if source.is_symlink() or not source.is_file():
             raise SetupError('the complete trusted updater bundle is required')
-        u.trusted_path(source)
+        check_trusted(source)
 
 
 def validate_runtime(resolved, container, image, version, official, manifest_ids=(), config_id=None):
