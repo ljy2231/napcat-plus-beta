@@ -4,7 +4,8 @@ import { get as httpGet } from 'node:http';
 import { get as httpsGet } from 'node:https';
 
 export const BUILTIN_PROXY = 'https://hub.002230.xyz:50000/';
-export const RELEASE_URL = 'https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest';
+export const PROJECT_REPO = 'ljy2231/napcat-plus-beta';
+export const RELEASE_URL = `https://api.github.com/repos/${PROJECT_REPO}/releases/latest`;
 export type ProxyMode = 'direct' | 'builtin' | 'custom';
 export interface ProxyEntry { mode: ProxyMode; url: string; }
 export interface ProxyConfig { github: ProxyEntry; docker: ProxyEntry; }
@@ -42,7 +43,7 @@ export function githubProxyUrl (entry: ProxyEntry, target = RELEASE_URL) {
 export function dockerManifestUrl (entry: ProxyEntry, version: string) {
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) throw new Error('版本格式无效');
   const base = proxyBase(entry);
-  return base ? `${base}v2/ghcr.io/ljy2231/napcat-plus/manifests/v${version}` : `https://ghcr.io/v2/ljy2231/napcat-plus/manifests/v${version}`;
+  return base ? `${base}v2/ghcr.io/${PROJECT_REPO}/manifests/v${version}` : `https://ghcr.io/v2/${PROJECT_REPO}/manifests/v${version}`;
 }
 /** No credentials or redirects. The configured administrator-owned endpoint is trusted. */
 export function proxyGet (url: string, limit = 65536, headers: Record<string, string> = {}, timeout = 8000): Promise<{ body: Buffer; headers: Record<string, string | string[] | undefined>; status: number; }> {

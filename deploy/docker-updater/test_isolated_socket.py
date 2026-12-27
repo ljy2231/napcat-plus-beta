@@ -21,10 +21,10 @@ from unittest import mock
 spec = importlib.util.spec_from_file_location('isolated_updater_under_test', Path(__file__).with_name('updater.py'))
 u = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(u)
-BASE = 'ghcr.io/ljy2231/napcat-plus@sha256:' + 'a' * 64
-TARGET = 'ghcr.io/ljy2231/napcat-plus@sha256:' + 'b' * 64
+BASE = 'ghcr.io/ljy2231/napcat-plus-beta@sha256:' + 'a' * 64
+TARGET = 'ghcr.io/ljy2231/napcat-plus-beta@sha256:' + 'b' * 64
 TARGET_DIGEST = 'sha256:' + 'b' * 64
-VERSION = '0.5.3'
+VERSION = '0.6.2'
 OLD_ID = 'sha256:' + '1' * 64
 NEW_ID = 'sha256:' + '2' * 64
 CID = 'c' * 64
@@ -59,10 +59,10 @@ class FakeDocker:
             if 'up' in args:
                 positions = [i for i, value in enumerate(args) if value == '-f']
                 override = json.loads(Path(args[positions[1] + 1]).read_text())
-                image = override['services']['web']['image']
+                image = override['services']['napcat']['image']
                 if image == TARGET and self.fail_update:
                     raise subprocess.CalledProcessError(1, 'simulated docker')
-                if image not in (BASE, TARGET, 'napcat-updater-backup-isolated-test-web:previous'):
+                if image not in (BASE, TARGET, 'napcat-plus-beta-updater-backup-napcat-plus-beta-napcat:previous'):
                     raise AssertionError('unexpected image requested')
                 self.image = NEW_ID if image == TARGET else OLD_ID
                 return ''
@@ -84,7 +84,7 @@ class FakeDocker:
 
 class IsolatedSocketTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='napcat-updater-isolated-')
+        self.tmp = tempfile.TemporaryDirectory(prefix='napcat-plus-beta-updater-isolated-')
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
         self.state = self.root / 'state'
@@ -96,14 +96,14 @@ class IsolatedSocketTests(unittest.TestCase):
         self.policy = self.root / 'policy.json'
         self.compose = self.root / 'compose.json'
         self.socket_path = str(self.root / 'test.sock')
-        self.compose.write_text(json.dumps({'services': {'web': {
+        self.compose.write_text(json.dumps({'services': {'napcat': {
             'image': BASE,
-            'healthcheck': {'test': ['CMD', 'true']},
+            'container_name': 'napcat-plus-beta', 'hostname': 'napcat-plus-beta', 'ports': ['6100:6099/tcp'], 'healthcheck': {'test': ['CMD', 'true']},
             'volumes': [f'{self.data / n}:{dest}' for n, dest in u.MOUNTS.items()] + [f'{self.root}:{u.SOCKET_TARGET}:ro'],
         }}}))
-        self.policy.write_text(json.dumps({'project': 'isolated-test', 'service': 'web',
+        self.policy.write_text(json.dumps({'project': 'napcat-plus-beta', 'service': 'napcat',
                                            'compose_file': str(self.compose), 'image': TARGET, 'generation': 2}))
-        (self.state / 'committed.json').write_text(json.dumps({'generation': 1, 'image': BASE, 'version': '0.5.1', 'policy_image': BASE}))
+        (self.state / 'committed.json').write_text(json.dumps({'generation': 1, 'image': BASE, 'version': '0.6.1', 'policy_image': BASE}))
         self.fake = FakeDocker(self.compose)
         self.finished = threading.Event()
         original_lstat = Path.lstat
@@ -210,7 +210,7 @@ class IsolatedSocketTests(unittest.TestCase):
         self.assertTrue(self.finished.wait(5), 'update worker did not finish')
         status, result = self.request('GET', '/status')
         self.assertEqual((status, result['phase']), (200, 'succeeded'))
-        self.assertEqual(json.loads(self.compose.read_text())['services']['web']['image'], TARGET)
+        self.assertEqual(json.loads(self.compose.read_text())['services']['napcat']['image'], TARGET)
         self.assertEqual(json.loads((self.state / 'committed.json').read_text()), {'image': TARGET, 'generation': 2, 'version': VERSION, 'policy_image': TARGET})
         self.assertFalse((self.state / 'pending.json').exists())
         self.assertEqual(self.fake.image, NEW_ID)
@@ -223,7 +223,7 @@ class IsolatedSocketTests(unittest.TestCase):
         self.assertTrue(self.finished.wait(5), 'update worker did not finish')
         _, result = self.request('GET', '/status')
         self.assertEqual(result['phase'], 'failed')
-        self.assertEqual(json.loads(self.compose.read_text())['services']['web']['image'], BASE)
+        self.assertEqual(json.loads(self.compose.read_text())['services']['napcat']['image'], BASE)
         self.assertEqual(json.loads((self.state / 'committed.json').read_text())['image'], BASE)
         self.assertFalse((self.state / 'pending.json').exists())
         self.assertEqual(self.fake.image, OLD_ID)

@@ -18,21 +18,21 @@ spec = importlib.util.spec_from_file_location('prepare', Path(__file__).with_nam
 p = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
 
-CURRENT = 'ghcr.io/example/napcat-plus@sha256:' + 'a' * 64
-DATA = '/opt/napcat-plus'
+CURRENT = 'ghcr.io/ljy2231/napcat-plus-beta@sha256:' + 'a' * 64
+DATA = '/opt/napcat-plus-beta'
 
 
 def resolved():
-    return {'name': 'napcat-plus', 'services': {'napcat': {
-        'image': 'ghcr.io/example/napcat-plus:v0.5.1', 'container_name': 'napcat-plus',
-        'hostname': 'napcat-plus', 'restart': 'unless-stopped',
+    return {'name': 'napcat-plus-beta', 'services': {'napcat': {
+        'image': 'ghcr.io/ljy2231/napcat-plus-beta:v0.6.1', 'container_name': 'napcat-plus-beta',
+        'hostname': 'napcat-plus-beta', 'restart': 'unless-stopped',
         'environment': {'WEBUI_TOKEN': 'secret-token', 'OTHER_SECRET': 'also-secret', 'TZ': 'Asia/Shanghai'},
-        'ports': [{'mode': 'ingress', 'host_ip': '0.0.0.0', 'published': '6099', 'target': 6099, 'protocol': 'tcp'}],
+        'ports': [{'mode': 'ingress', 'host_ip': '0.0.0.0', 'published': '6100', 'target': 6099, 'protocol': 'tcp'}],
         'volumes': [{'type': 'bind', 'source': f'{DATA}/{name}', 'target': target,
                      'bind': {'create_host_path': True}} for name, target in p.MOUNTS.items()],
         'healthcheck': {'test': ['CMD-SHELL', 'test -f /ok'], 'interval': '30s', 'retries': 3},
         'networks': {'default': None}, 'stop_grace_period': '30s',
-    }}, 'networks': {'default': {'name': 'napcat-plus_default'}}}
+    }}, 'networks': {'default': {'name': 'napcat-plus-beta_default'}}}
 
 
 def open_test_directory(path):
@@ -54,9 +54,9 @@ def open_test_directory(path):
 
 
 def build(value=None, **kwargs):
-    options = {'project': 'napcat-plus', 'service_name': 'napcat', 'data_root': DATA,
+    options = {'project': 'napcat-plus-beta', 'service_name': 'napcat', 'data_root': DATA,
                'origin': 'https://console.example.test', 'target_image': CURRENT,
-               'current_image': CURRENT, 'current_version': '0.5.1', 'generation': 1}
+               'current_image': CURRENT, 'current_version': '0.6.1', 'generation': 1}
     options.update(kwargs)
     return p.build(resolved() if value is None else value, **options)
 
@@ -66,15 +66,17 @@ class BuildTests(unittest.TestCase):
         compose, policy, baseline = build()
         service = compose['services']['napcat']
         self.assertEqual(service['image'], CURRENT)
-        self.assertEqual(service['container_name'], 'napcat-plus')
-        self.assertEqual(service['hostname'], 'napcat-plus')
+        self.assertEqual(service['container_name'], 'napcat-plus-beta')
+        self.assertEqual(service['hostname'], 'napcat-plus-beta')
         self.assertEqual(service['environment']['OTHER_SECRET'], 'also-secret')
         self.assertEqual(service['environment']['NAPCAT_DOCKER_UPDATER'], '1')
-        self.assertEqual(service['ports'], ['0.0.0.0:6099:6099/tcp'])
+        self.assertEqual(service['ports'], ['0.0.0.0:6100:6099/tcp'])
         self.assertEqual(len(service['volumes']), 4)
+        self.assertIn('/run/napcat-plus-beta-updater:/run/napcat-docker-updater:ro', service['volumes'])
+        self.assertEqual(policy['compose_file'], '/etc/napcat-plus-beta-updater/compose.json')
         self.assertEqual(policy['image'], CURRENT)
         self.assertEqual(policy['generation'], 1)
-        self.assertEqual(baseline, {'generation': 1, 'image': CURRENT, 'version': '0.5.1', 'policy_image': CURRENT})
+        self.assertEqual(baseline, {'generation': 1, 'image': CURRENT, 'version': '0.6.1', 'policy_image': CURRENT})
         preview = json.dumps(p.redact(compose))
         self.assertNotIn('secret-token', preview)
         self.assertNotIn('also-secret', preview)
@@ -83,6 +85,9 @@ class BuildTests(unittest.TestCase):
         changes = [
             lambda v: v.update({'volumes': {'hidden': {}}}),
             lambda v: v.update({'name': 'wrong'}),
+            lambda v: v['services']['napcat'].update({'hostname': 'napcat-plus'}),
+            lambda v: v['services']['napcat'].update({'container_name': 'napcat-plus'}),
+            lambda v: v['services']['napcat'].update({'image': 'ghcr.io/ljy2231/napcat-plus:v0.6.1'}),
             lambda v: v['networks'].update({'other': {}}),
             lambda v: v['networks']['default'].update({'external': True}),
             lambda v: v['services']['napcat'].update({'privileged': True}),
@@ -105,9 +110,9 @@ class BuildTests(unittest.TestCase):
 
     def test_digest_version_and_generation_required(self):
         for kwargs in ({'current_image': 'tag'}, {'target_image': 'tag'},
-                       {'target_image': 'ghcr.io/example/napcat-plus@sha256:' + 'b'*64},
-                       {'current_version': 'v0.5.1'}, {'current_version': '00.5.1'},
-                       {'current_version': '0.5.1-rc.1'}, {'generation': 0}):
+                       {'target_image': 'ghcr.io/ljy2231/napcat-plus-beta@sha256:' + 'b'*64},
+                       {'current_version': 'v0.6.1'}, {'current_version': '00.6.1'},
+                       {'current_version': '0.6.1-rc.1'}, {'generation': 0}):
             with self.subTest(kwargs=kwargs), self.assertRaises(p.PrepareError):
                 build(**kwargs)
         value = resolved()
@@ -138,13 +143,13 @@ class BuildTests(unittest.TestCase):
             service.pop('environment')
             for volume, name in zip(service['volumes'], p.MOUNTS):
                 volume['source'] = str(root / name)
-            config.write_text(json.dumps({'name': 'napcat-plus', 'services': {'napcat': service}}))
+            config.write_text(json.dumps({'name': 'napcat-plus-beta', 'services': {'napcat': service}}))
             result = subprocess.run(['docker', 'compose', '-f', str(config), 'config', '--format', 'json'],
                                     capture_output=True, text=True, check=True, env={**os.environ, 'COMPOSE_DISABLE_ENV_FILE': '1'})
             resolved_config = json.loads(result.stdout)
             # Test Compose's normalization without touching the real /opt directory.
             for volume, name in zip(resolved_config['services']['napcat']['volumes'], p.MOUNTS):
-                volume['source'] = str(p.Path('/opt/napcat-plus') / name)
+                volume['source'] = str(p.Path('/opt/napcat-plus-beta') / name)
             with mock.patch.object(p, 'reject_symlink_components'):
                 compose, _, _ = build(resolved_config)
             self.assertEqual(compose['services']['napcat']['environment']['WEBUI_TOKEN'], 'fake-test-token')
@@ -204,9 +209,9 @@ class ApplyTests(unittest.TestCase):
             path.write_text(json.dumps(resolved()))
             stdout, stderr = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-                code = p.main(['--resolved', str(path), '--project', 'napcat-plus', '--service', 'napcat',
+                code = p.main(['--resolved', str(path), '--project', 'napcat-plus-beta', '--service', 'napcat',
                                '--origin', 'https://console.example.test', '--target-image', CURRENT,
-                               '--current-image', CURRENT, '--current-version', '0.5.1', '--generation', '1'])
+                               '--current-image', CURRENT, '--current-version', '0.6.1', '--generation', '1'])
             self.assertEqual(code, 0)
             self.assertNotIn('secret-token', stdout.getvalue())
             self.assertNotIn('also-secret', stdout.getvalue())

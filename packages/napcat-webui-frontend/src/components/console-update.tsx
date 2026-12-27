@@ -15,7 +15,7 @@ export function ConsoleVersionCard ({ fallbackVersion }: { fallbackVersion?: str
       </div>
       {available && <div className='console-version-latest'><span>最新版本</span><strong>{data.latestVersion}</strong></div>}
     </div>
-    <div className='console-stat-foot console-version-foot'><span>Napcat-Plus</span><span role='status'>{consoleUpdateLabel(data, loading, error)}</span></div>
+    <div className='console-stat-foot console-version-foot'><span>Napcat-Plus Beta</span><span role='status'>{consoleUpdateLabel(data, loading, error)}</span></div>
   </div>;
 }
 
@@ -23,7 +23,7 @@ export function ConsoleUpdatePanel () {
   const { data, loading, error, refresh } = useConsoleUpdate();
   const available = !loading && !error && data?.status === 'available';
   return <section aria-labelledby='console-update-title' className='rounded-xl bg-default-100/50 p-4 space-y-3'>
-    <h2 id='console-update-title' className='text-lg font-bold'>Napcat-Plus 版本检查</h2>
+    <h2 id='console-update-title' className='text-lg font-bold'>Napcat-Plus Beta 版本检查</h2>
     <div role='status' className='text-sm'>{consoleUpdateLabel(data, loading, error)}</div>
     <div className='flex flex-wrap gap-x-6 gap-y-2 text-sm'>
       <span>当前版本：<strong className='break-all'>{data?.currentVersion || '未知'}</strong></span>

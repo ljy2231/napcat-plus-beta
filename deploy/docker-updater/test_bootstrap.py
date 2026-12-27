@@ -12,7 +12,7 @@ from unittest import mock
 spec = importlib.util.spec_from_file_location('bootstrap_tested', Path(__file__).with_name('bootstrap.py'))
 b = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
-IMAGE = 'ghcr.io/ljy2231/napcat-plus@sha256:' + 'a' * 64
+IMAGE = 'ghcr.io/ljy2231/napcat-plus-beta@sha256:' + 'a' * 64
 IMAGE_ID = 'sha256:' + 'b' * 64
 CID = 'c' * 64
 
@@ -37,17 +37,17 @@ def open_test_directory(path):
 
 def runtime_fixture():
     env = {'WEBUI_TOKEN': 'private-test-token', 'NAPCAT_PLUS_PINNED': '1', 'TZ': 'Asia/Shanghai'}
-    service = {'image': 'ghcr.io/ljy2231/napcat-plus:v0.5.1', 'container_name': 'napcat-plus',
-               'hostname': 'napcat-plus', 'environment': env,
-               'ports': [{'target': 6099, 'published': '6099', 'protocol': 'tcp', 'host_ip': '0.0.0.0'}]}
-    resolved = {'name': 'napcat-plus', 'services': {'napcat': service}}
-    image = {'Id': IMAGE_ID, 'RepoDigests': [IMAGE], 'Config': {'Env': ['NAPCAT_PLUS_VERSION=0.5.1']}}
-    container = {'Image': IMAGE_ID, 'Name': '/napcat-plus',
+    service = {'image': 'ghcr.io/ljy2231/napcat-plus-beta:v0.6.1', 'container_name': 'napcat-plus-beta',
+               'hostname': 'napcat-plus-beta', 'environment': env,
+               'ports': [{'target': 6099, 'published': '6100', 'protocol': 'tcp', 'host_ip': '0.0.0.0'}]}
+    resolved = {'name': 'napcat-plus-beta', 'services': {'napcat': service}}
+    image = {'Id': IMAGE_ID, 'RepoDigests': [IMAGE], 'Config': {'Env': ['NAPCAT_PLUS_VERSION=0.6.1']}}
+    container = {'Image': IMAGE_ID, 'Name': '/napcat-plus-beta',
                  'State': {'Running': True, 'Health': {'Status': 'healthy'}},
-                 'Config': {'Hostname': 'napcat-plus', 'Env': [f'{k}={v}' for k, v in env.items()],
-                            'Labels': {'com.docker.compose.project': 'napcat-plus', 'com.docker.compose.service': 'napcat'}},
+                 'Config': {'Hostname': 'napcat-plus-beta', 'Env': [f'{k}={v}' for k, v in env.items()],
+                            'Labels': {'com.docker.compose.project': 'napcat-plus-beta', 'com.docker.compose.service': 'napcat'}},
                  'Mounts': [{'Source': str(b.DATA / n), 'Destination': dest, 'Type': 'bind', 'RW': True} for n, dest in b.u.MOUNTS.items()],
-                 'HostConfig': {'PortBindings': {'6099/tcp': [{'HostIp': '0.0.0.0', 'HostPort': '6099'}]}}}
+                 'HostConfig': {'PortBindings': {'6099/tcp': [{'HostIp': '0.0.0.0', 'HostPort': '6100'}]}}}
     return resolved, container, image
 
 
@@ -73,7 +73,7 @@ class BootstrapTests(unittest.TestCase):
 
     def test_runtime_identity_and_drift_checks(self):
         resolved, container, image = runtime_fixture()
-        self.assertEqual(b.validate_runtime(resolved, container, image, '0.5.1', IMAGE), IMAGE)
+        self.assertEqual(b.validate_runtime(resolved, container, image, '0.6.1', IMAGE), IMAGE)
         for change in ('image_id', 'digest', 'environment', 'ports', 'mounts', 'labels', 'health', 'version'):
             r, c, i = copy.deepcopy((resolved, container, image))
             if change == 'image_id': c['Image'] = 'sha256:' + 'f' * 64
@@ -85,14 +85,60 @@ class BootstrapTests(unittest.TestCase):
             elif change == 'health': c['State']['Health']['Status'] = 'unhealthy'
             elif change == 'version': i['Config']['Env'] = ['NAPCAT_PLUS_VERSION=0.4.0']
             with self.subTest(change=change), self.assertRaises((b.SetupError, ValueError)):
-                b.validate_runtime(r, c, i, '0.5.1', IMAGE)
+                b.validate_runtime(r, c, i, '0.6.1', IMAGE)
+
+    def test_compose_include_support(self):
+        for version in ('v2.20.0', '2.40.1-desktop.1', '5.0.0'):
+            b.check_compose_version(version)
+        for version in ('2.19.1', '1.29.2', ''):
+            with self.assertRaises(b.SetupError):
+                b.check_compose_version(version)
+
+    def test_mirror_requires_official_image_id_even_with_matching_digest_suffix(self):
+        resolved, container, image = runtime_fixture()
+        image['RepoDigests'] = ['mirror.example/' + IMAGE]
+        container['HostConfig']['PortBindings']['6099/tcp'][0]['HostIp'] = ''
+        with self.assertRaises(b.SetupError):
+            b.validate_runtime(resolved, container, image, '0.6.1', IMAGE, set(), 'sha256:' + '0' * 64)
+        expected = 'napcat-plus-beta-updater-verified:' + 'a' * 64
+        self.assertEqual(b.validate_runtime(resolved, container, image, '0.6.1', IMAGE, set(), IMAGE_ID), expected)
+        image['Descriptor'] = {'digest': IMAGE_ID}
+        self.assertEqual(b.validate_runtime(resolved, container, image, '0.6.1', IMAGE, {IMAGE_ID}), expected)
+        resolved['services']['napcat']['image'] = 'ghcr.io/ljy2231/napcat-plus:v0.6.1'
+        with self.assertRaises(b.SetupError):
+            b.validate_runtime(resolved, container, image, '0.6.1', IMAGE, set(), IMAGE_ID)
+
+    def test_official_index_selects_only_matching_amd64_child(self):
+        child = 'sha256:' + '2' * 64
+        index = {'mediaType': 'application/vnd.oci.image.index.v1+json', 'manifests': [
+            {'digest': child, 'platform': {'os': 'linux', 'architecture': 'amd64'}},
+            {'digest': 'ignored', 'platform': {'os': 'linux', 'architecture': 'arm64'}}]}
+        manifest = {'mediaType': 'application/vnd.oci.image.manifest.v1+json', 'config': {'digest': IMAGE_ID}}
+        with mock.patch.object(b.u, '_official_manifest', return_value=(IMAGE, index, 'token')), \
+             mock.patch.object(b.u, '_registry_manifest', return_value=(b.u.OFFICIAL + '@' + child, manifest)) as fetch:
+            self.assertEqual(b.u.official_identity('0.6.1'), (IMAGE, {b.u.image_digest(IMAGE), child}, IMAGE_ID))
+            fetch.assert_called_once_with('token', child)
+            fetch.return_value = (IMAGE, manifest)
+            with self.assertRaises(ValueError):
+                b.u.official_identity('0.6.1')
+
+    def test_first_upgrade_sends_verified_beta_target(self):
+        connection = mock.Mock()
+        connection.getresponse.return_value.status = 202
+        connection.getresponse.return_value.read.return_value = b'{"accepted":true}'
+        with mock.patch.object(b.u, 'load_proxy_config', return_value={}), mock.patch.object(b.u, 'latest_version', return_value='0.6.2'), \
+             mock.patch.object(b.u, '_official_digest', return_value=IMAGE), mock.patch.object(b, 'UnixConnection', return_value=connection):
+            b.first_upgrade()
+        self.assertEqual(connection.request.call_args.args, ('POST', '/update'))
+        self.assertEqual(json.loads(connection.request.call_args.kwargs['body']), {
+            'source': 'ghcr', 'expectedVersion': '0.6.2', 'expectedDigest': b.u.image_digest(IMAGE)})
 
     def plan(self):
-        return {'version': '0.5.1', 'image_id': IMAGE_ID, 'container': CID, 'origin': 'http://localhost:6099',
+        return {'version': '0.6.1', 'image_id': IMAGE_ID, 'container': CID, 'origin': 'http://localhost:6100',
                 'compose': {'services': {'napcat': {'image': IMAGE}}},
-                'policy': {'project': 'napcat-plus', 'service': 'napcat', 'compose_file': str(b.ETC / 'compose.json'), 'image': IMAGE, 'generation': 1},
-                'baseline': {'image': IMAGE, 'generation': 1, 'version': '0.5.1', 'policy_image': IMAGE},
-                'original': {'name': 'napcat-plus', 'services': {'napcat': {'image': IMAGE}}}}
+                'policy': {'project': 'napcat-plus-beta', 'service': 'napcat', 'compose_file': str(b.ETC / 'compose.json'), 'image': IMAGE, 'generation': 1},
+                'baseline': {'image': IMAGE, 'generation': 1, 'version': '0.6.1', 'policy_image': IMAGE},
+                'original': {'name': 'napcat-plus-beta', 'services': {'napcat': {'image': IMAGE}}}}
 
     def apply_with_mocks(self, *, fail_webui=False, uncertain=False):
         plan = self.plan()
@@ -106,7 +152,7 @@ class BootstrapTests(unittest.TestCase):
         connection = mock.Mock()
         connection.getresponse.return_value.status = 200
         connection.getresponse.return_value.read.return_value = b'{"phase":"blocked"}'
-        with mock.patch.object(b, 'preflight', return_value=plan), mock.patch.object(b, 'docker', side_effect=docker), \
+        with mock.patch.object(b.u, 'load_policy'), mock.patch.object(b, 'preflight', return_value=plan), mock.patch.object(b, 'docker', side_effect=docker), \
              mock.patch.object(b, 'systemctl') as systemctl, mock.patch.object(b, 'command'), \
              mock.patch.object(b.grp, 'getgrnam', return_value=mock.Mock()), \
              mock.patch.object(os, 'geteuid', return_value=0), \
@@ -121,7 +167,7 @@ class BootstrapTests(unittest.TestCase):
 
     def test_success_keeps_one_compose_authority_and_data_backup(self):
         calls, _ = self.apply_with_mocks()
-        self.assertEqual(json.loads(b.OLD_COMPOSE.read_text()), {'include': [str(b.ETC / 'compose.json')], 'name': 'napcat-plus'})
+        self.assertEqual(json.loads(b.OLD_COMPOSE.read_text()), {'include': [str(b.ETC / 'compose.json')], 'name': 'napcat-plus-beta'})
         self.assertEqual(json.loads((b.JOURNAL / 'setup.json').read_text())['phase'], 'complete')
         self.assertTrue((b.JOURNAL / 'data.tar.gz').is_file())
         self.assertTrue((b.STATE / 'committed.json').is_file())
@@ -144,7 +190,7 @@ class BootstrapTests(unittest.TestCase):
 
     def test_no_apply_without_explicit_trust(self):
         with mock.patch.object(b, 'preflight', return_value=self.plan()), mock.patch.object(b, 'apply') as apply:
-            self.assertEqual(b.main(['--origin', 'http://localhost:6099', '--apply']), 1)
+            self.assertEqual(b.main(['--origin', 'http://localhost:6100', '--apply']), 1)
             apply.assert_not_called()
             self.assertFalse(b.JOURNAL.exists())
 

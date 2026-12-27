@@ -8,9 +8,10 @@ import http from 'node:http';
 describe('proxy configuration', () => {
   it('defaults direct and builds tested builtin paths', () => {
     const cfg = defaultProxyConfig();
-    expect(githubProxyUrl(cfg.github)).toBe('https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest');
-    expect(githubProxyUrl({ mode: 'builtin', url: '' })).toBe(BUILTIN_PROXY + 'https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest');
-    expect(dockerManifestUrl({ mode: 'builtin', url: '' }, '0.5.5')).toBe(BUILTIN_PROXY + 'v2/ghcr.io/ljy2231/napcat-plus/manifests/v0.5.5');
+    expect(githubProxyUrl(cfg.github)).toBe('https://api.github.com/repos/ljy2231/napcat-plus-beta/releases/latest');
+    expect(githubProxyUrl({ mode: 'builtin', url: '' })).toBe(BUILTIN_PROXY + 'https://api.github.com/repos/ljy2231/napcat-plus-beta/releases/latest');
+    expect(dockerManifestUrl({ mode: 'builtin', url: '' }, '0.6.2')).toBe(BUILTIN_PROXY + 'v2/ghcr.io/ljy2231/napcat-plus-beta/manifests/v0.6.2');
+    expect(dockerManifestUrl(cfg.docker, '0.6.2')).toBe('https://ghcr.io/v2/ljy2231/napcat-plus-beta/manifests/v0.6.2');
     expect(() => githubProxyUrl(cfg.github, 'http://evil.test')).toThrow();
     expect(() => dockerManifestUrl(cfg.docker, '../evil')).toThrow();
   });

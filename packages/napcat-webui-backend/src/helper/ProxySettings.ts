@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ProxyConfigStore, validateProxyConfig, githubProxyUrl, dockerManifestUrl, proxyGet, type ProxyConfig } from '@/napcat-common/src/proxy';
+import { PROJECT_REPO, ProxyConfigStore, validateProxyConfig, githubProxyUrl, dockerManifestUrl, proxyGet, type ProxyConfig } from '@/napcat-common/src/proxy';
 
 export async function testProxySettings (input: unknown) {
   const config = validateProxyConfig(input);
@@ -10,7 +10,7 @@ export async function testProxySettings (input: unknown) {
     const data = JSON.parse(response.body.toString('utf8'));
     if (response.status !== 200 || data.draft !== false || data.prerelease !== false || !/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(data.tag_name)) throw new Error('invalid release');
     version = data.tag_name.slice(1);
-    result.github = { ok: true, message: `连接正常，最新正式版 ${version}` };
+    result.github = { ok: true, message: `连接正常，Beta 仓库最新版本 ${version}` };
   } catch { result.github = { ok: false, message: '连接失败，请检查地址或网络（不自动回退直连）' }; }
   try {
     if (!version) {
@@ -21,7 +21,7 @@ export async function testProxySettings (input: unknown) {
     }
     const accepts = { Accept: 'application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' };
     // Independent official metadata is the trust anchor; the proxy never receives this token.
-    const tokenResponse = await proxyGet('https://ghcr.io/token?service=ghcr.io&scope=repository:ljy2231/napcat-plus:pull', 32768);
+    const tokenResponse = await proxyGet(`https://ghcr.io/token?service=ghcr.io&scope=repository:${PROJECT_REPO}:pull`, 32768);
     const token = JSON.parse(tokenResponse.body.toString('utf8')).token;
     if (tokenResponse.status !== 200 || typeof token !== 'string' || !/^[A-Za-z0-9._~+/=-]{1,16384}$/.test(token)) throw new Error('token unavailable');
     const official = await proxyGet(dockerManifestUrl({ mode: 'direct', url: '' }, version!), 1048576, { ...accepts, Authorization: `Bearer ${token}` });

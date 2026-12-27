@@ -48,26 +48,26 @@ class ProxyTests(unittest.TestCase):
     def test_github_prefix_forwards_no_credentials(self):
         response = mock.Mock(status=200)
         response.getheader.return_value = None
-        response.read1.side_effect = io.BytesIO(json.dumps({'tag_name': 'v0.5.6', 'draft': False, 'prerelease': False}).encode()).read
+        response.read1.side_effect = io.BytesIO(json.dumps({'tag_name': 'v0.6.2', 'draft': False, 'prerelease': False}).encode()).read
         conn = mock.Mock(); conn.getresponse.return_value = response
         config = {**DIRECT, 'github': {'mode': 'builtin', 'url': u.BUILTIN_PROXY}}
         with mock.patch.object(u.http.client, 'HTTPSConnection', return_value=conn) as https, \
                 mock.patch.object(u.http.client, 'HTTPConnection', side_effect=AssertionError('unexpected HTTP')):
-            self.assertEqual(u.latest_version(config), '0.5.6')
+            self.assertEqual(u.latest_version(config), '0.6.2')
         self.assertEqual(https.call_args.args, ('hub.002230.xyz', 50000))
         self.assertTrue(https.call_args.kwargs['context'].check_hostname)
-        self.assertEqual(conn.request.call_args.args[:2], ('GET', '/https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest'))
+        self.assertEqual(conn.request.call_args.args[:2], ('GET', '/https://api.github.com/repos/ljy2231/napcat-plus-beta/releases/latest'))
         self.assertNotIn('Authorization', conn.request.call_args.kwargs['headers'])
 
     def test_proxy_pull_still_requires_independent_official_digest(self):
         proxy = {**DIRECT, 'docker': {'mode': 'builtin', 'url': u.BUILTIN_PROXY}}
-        target = 'napcat-updater-verified:' + 'a' * 64
-        with mock.patch.object(u, '_official_digest', return_value=OFFICIAL) as official, mock.patch.object(u, 'import_proxy_image', return_value=target) as importer, mock.patch.object(u, 'run', side_effect=['sha256:' + 'b' * 64, json.dumps(['NAPCAT_PLUS_VERSION=0.5.6'])]):
-            result = u.resolve_digest('0.5.6', 'ghcr', DIGEST, proxy)
-            self.assertEqual(result[:2], (OFFICIAL, target)); official.assert_called_once_with('0.5.6')
+        target = 'napcat-plus-beta-updater-verified:' + 'a' * 64
+        with mock.patch.object(u, '_official_digest', return_value=OFFICIAL) as official, mock.patch.object(u, 'import_proxy_image', return_value=target) as importer, mock.patch.object(u, 'run', side_effect=['sha256:' + 'b' * 64, json.dumps(['NAPCAT_PLUS_VERSION=0.6.2'])]):
+            result = u.resolve_digest('0.6.2', 'ghcr', DIGEST, proxy)
+            self.assertEqual(result[:2], (OFFICIAL, target)); official.assert_called_once_with('0.6.2')
             importer.assert_called_once_with(u.BUILTIN_PROXY, OFFICIAL)
         with mock.patch.object(u, '_official_digest', return_value=OFFICIAL), mock.patch.object(u, 'import_proxy_image') as importer, self.assertRaises(ValueError):
-            u.resolve_digest('0.5.6', 'ghcr', 'sha256:' + 'c' * 64, proxy)
+            u.resolve_digest('0.6.2', 'ghcr', 'sha256:' + 'c' * 64, proxy)
         importer.assert_not_called()
 
     def test_import_verifies_raw_content_diff_ids_and_image_config(self):
@@ -81,7 +81,7 @@ class ProxyTests(unittest.TestCase):
         manifest = {'schemaVersion': 2, 'mediaType': 'application/vnd.oci.image.manifest.v1+json',
                     'config': {'digest': config_digest, 'size': len(config)},
                     'layers': [{'digest': blob_digest, 'size': len(compressed), 'mediaType': 'application/vnd.oci.image.layer.v1.tar+gzip'}]}
-        target = 'napcat-updater-verified:' + 'a' * 64
+        target = 'napcat-plus-beta-updater-verified:' + 'a' * 64
         def download(endpoint, path, output, limit, expected=None):
             data = json.dumps(manifest).encode() if path.startswith('manifests/') else config if path.endswith(config_digest) else compressed
             self.assertLessEqual(len(data), limit)
@@ -95,11 +95,11 @@ class ProxyTests(unittest.TestCase):
             u.import_proxy_image(u.BUILTIN_PROXY, OFFICIAL)
 
     def test_verified_tag_is_persistent_but_policy_format_stays_digest_bound(self):
-        target = 'napcat-updater-verified:' + 'a' * 64
+        target = 'napcat-plus-beta-updater-verified:' + 'a' * 64
         self.assertTrue(u.IMAGE.fullmatch(target))
         self.assertEqual(u.image_digest(target), DIGEST)
         self.assertEqual(u.image_digest(OFFICIAL), DIGEST)
-        for value in ('napcat-updater-verified:latest', 'evil:latest', 'napcat-updater-verified:' + 'g' * 64):
+        for value in ('napcat-plus-beta-updater-verified:latest', 'evil:latest', 'napcat-plus-beta-updater-verified:' + 'g' * 64):
             self.assertIsNone(u.IMAGE.fullmatch(value))
 
     def test_layer_tampering_fails_before_daemon_load(self):
@@ -130,7 +130,7 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), data)
         self.assertEqual(https.call_args.args, ('hub.002230.xyz', 50000))
         self.assertTrue(https.call_args.kwargs['context'].check_hostname)
-        self.assertEqual(conn.request.call_args.args, ('GET', '/v2/ghcr.io/ljy2231/napcat-plus/blobs/' + digest))
+        self.assertEqual(conn.request.call_args.args, ('GET', '/v2/ghcr.io/ljy2231/napcat-plus-beta/blobs/' + digest))
         self.assertNotIn('Authorization', conn.request.call_args.kwargs['headers'])
 
     def test_download_rejects_digest_mismatch_redirect_and_oversize(self):

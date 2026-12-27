@@ -1,21 +1,21 @@
 [Unit]
-Description=Restricted NapCat Docker updater
-Requires=napcat-docker-updater.socket
+Description=Restricted NapCat Plus Beta Docker updater
+Requires=napcat-plus-beta-updater.socket
 After=docker.service
 
 [Service]
 Type=simple
 User=root
 Group=root
-ExecStart=/usr/bin/python3 /usr/local/libexec/napcat-docker-updater/updater.py
+ExecStart=/usr/bin/python3 /usr/local/libexec/napcat-plus-beta-updater/updater.py
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
-StateDirectory=napcat-docker-updater
+StateDirectory=napcat-plus-beta-updater
 StateDirectoryMode=0700
 # compose.json and policy.json must reside in this root-owned directory.
 # Updater only writes the fixed compose.json; administrators maintain policy.json.
-ReadWritePaths=/var/lib/napcat-docker-updater /etc/napcat-docker-updater
+ReadWritePaths=/var/lib/napcat-plus-beta-updater /etc/napcat-plus-beta-updater
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

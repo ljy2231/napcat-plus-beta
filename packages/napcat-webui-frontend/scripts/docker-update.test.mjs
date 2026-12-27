@@ -74,7 +74,7 @@ test('explicit confirmation gates POST and prevents duplicate submissions', asyn
   reset(); let root = tree();
   assert.equal(button(root, '更新 Docker').props.isDisabled, false);
   button(root, '更新 Docker').props.onPress(); await tick(); root = tree();
-  assert.equal(state.calls, 0); assert.match(text(root), /从官方 GHCR 下载并更新整个 Docker 容器/); assert.match(text(root), /请先备份/);
+  assert.equal(state.calls, 0); assert.match(text(root), /下载官方 GHCR 的 Beta 镜像并更新整个 Docker 容器/); assert.match(text(root), /请先备份/);
   button(root, '取消').props.onPress(); assert.equal(button(tree(), '确认更新 Docker'), undefined);
   button(tree(), '更新 Docker').props.onPress(); await tick(); root = tree();
   const confirm = button(root, '确认更新 Docker'); confirm.props.onPress(); confirm.props.onPress();
@@ -83,6 +83,15 @@ test('explicit confirmation gates POST and prevents duplicate submissions', asyn
   assert.equal(button(root, '更新 Docker').props.isDisabled, true);
   button(root, '刷新更新器状态').props.onPress(); await tick();
   assert.equal(button(tree(), '更新 Docker').props.isDisabled, false);
+});
+
+test('only disabled deployments link to the Beta updater installation guide', () => {
+  reset({ enabled: false, phase: 'disabled' });
+  const root = tree();
+  assert.equal(nodes(root).find(node => node.type === 'a').props.href, 'https://github.com/ljy2231/napcat-plus-beta#readme');
+  assert.ok(text(root).includes('ghcr.io/ljy2231/napcat-plus-beta'));
+  reset();
+  assert.equal(nodes(tree()).find(node => node.type === 'a'), undefined);
 });
 
 test('disabled, running, blocked and disconnected states never allow update', () => {

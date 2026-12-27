@@ -1,0 +1,13 @@
+[Unit]
+Description=Restricted NapCat Plus Beta Docker updater socket
+
+[Socket]
+ListenStream=/run/napcat-plus-beta-updater/updater.sock
+SocketMode=0660
+SocketUser=root
+SocketGroup=napcat-plus-beta-updater
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

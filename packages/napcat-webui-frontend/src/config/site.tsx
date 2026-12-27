@@ -107,7 +107,7 @@ export const siteConfig = {
     },
   ] as MenuItem[],
   links: {
-    github: 'https://github.com/ljy2231/Napcat-Plus',
-    docs: 'https://github.com/ljy2231/Napcat-Plus#readme',
+    github: 'https://github.com/ljy2231/napcat-plus-beta',
+    docs: 'https://github.com/ljy2231/napcat-plus-beta#readme',
   },
 };

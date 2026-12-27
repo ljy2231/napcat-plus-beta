@@ -17,8 +17,8 @@ u = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(u)
 OLD = 'sha256:' + '1' * 64
 NEW = 'sha256:' + '2' * 64
-IMG = 'ghcr.io/ljy2231/napcat-plus@sha256:' + 'a' * 64
-BASE = 'registry.example/app@sha256:' + 'b' * 64
+IMG = 'ghcr.io/ljy2231/napcat-plus-beta@sha256:' + 'a' * 64
+BASE = 'ghcr.io/ljy2231/napcat-plus-beta@sha256:' + 'b' * 64
 CID = 'c' * 64
 
 
@@ -50,8 +50,8 @@ class UpdateTests(unittest.TestCase):
         u.STATE = self.state
         u.atomic_json(self.state / 'committed.json', {'generation': 1, 'image': BASE, 'policy_image': BASE, 'version': '1.0.0'})
         self.compose_path = self.state / 'compose.json'
-        self.compose_path.write_text(json.dumps({'services': {'web': {'image': BASE}}}))
-        self.p = {'generation': 2, 'image': IMG, 'project': 'app', 'service': 'web', 'compose_file': str(self.compose_path)}
+        self.compose_path.write_text(json.dumps({'services': {'napcat': {'image': BASE}}}))
+        self.p = {'generation': 2, 'image': IMG, 'project': 'napcat-plus-beta', 'service': 'napcat', 'compose_file': str(self.compose_path)}
         self.calls = []
         self.bad_up = False
         self.roll_back_fails = False
@@ -72,10 +72,10 @@ class UpdateTests(unittest.TestCase):
                 return CID
             if 'up' in args:
                 override = json.loads(Path(args[args.index('-f', args.index('-f') + 1) + 1]).read_text())
-                target = override['services']['web']['image']
+                target = override['services']['napcat']['image']
                 if target == IMG and self.bad_up:
                     raise RuntimeError('simulated failure')
-                if target in (BASE, 'napcat-updater-backup-app-web:previous') and self.roll_back_fails:
+                if target in (BASE, 'napcat-plus-beta-updater-backup-napcat-plus-beta-napcat:previous') and self.roll_back_fails:
                     raise RuntimeError('simulated rollback failure')
                 self.image = NEW if target == IMG else OLD
                 return ''
@@ -129,7 +129,7 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(json.loads((self.state / 'status.json').read_text())['phase'], 'succeeded')
         self.assertEqual(json.loads((self.state / 'committed.json').read_text())['generation'], 2)
         self.assertFalse((self.state / 'pending.json').exists())
-        self.assertEqual(json.loads(self.compose_path.read_text())['services']['web']['image'], IMG)
+        self.assertEqual(json.loads(self.compose_path.read_text())['services']['napcat']['image'], IMG)
         self.assertGreaterEqual(sum(a[0] == 'inspect' and a[2] == '{{json .}}' for a in self.calls), 2)
 
     def test_failure_restores_image_not_data(self):
@@ -141,7 +141,7 @@ class UpdateTests(unittest.TestCase):
         self.assertIn('data not rolled back', status['message'])
         self.assertEqual(json.loads((self.state / 'committed.json').read_text())['generation'], 1)
         self.assertFalse((self.state / 'pending.json').exists())
-        self.assertEqual(json.loads(self.compose_path.read_text())['services']['web']['image'], BASE)
+        self.assertEqual(json.loads(self.compose_path.read_text())['services']['napcat']['image'], BASE)
         # A normal compose invocation will therefore select the old image.
         rollback = [a for a in self.calls if a[0] == 'compose' and 'up' in a][-1]
         self.assertIn('--pull', rollback)
@@ -202,7 +202,7 @@ class UpdateTests(unittest.TestCase):
     def test_no_downgrade_or_equal_version(self):
         for candidate in ('0.99.999', '1.0.0'):
             with self.subTest(candidate=candidate):
-                with mock.patch.object(u, 'load_policy', return_value=self.p), mock.patch.object(u, 'latest_version', return_value=candidate), mock.patch.object(u, '_official_digest', return_value='ghcr.io/ljy2231/napcat-plus@sha256:' + 'b' * 64), mock.patch.object(u, 'run') as run:
+                with mock.patch.object(u, 'load_policy', return_value=self.p), mock.patch.object(u, 'latest_version', return_value=candidate), mock.patch.object(u, '_official_digest', return_value='ghcr.io/ljy2231/napcat-plus-beta@sha256:' + 'b' * 64), mock.patch.object(u, 'run') as run:
                     u.perform()
                 run.assert_not_called()
                 expected_phase = 'blocked' if candidate == '0.99.999' else 'idle'
@@ -223,10 +223,10 @@ class UpdateTests(unittest.TestCase):
         self.perform()
         self.assertEqual(json.loads((self.state / 'status.json').read_text())['phase'], 'blocked')
         self.assertFalse(any(a[0] == 'pull' for a in self.calls))
-        self.assertEqual(json.loads(self.compose_path.read_text())['services']['web']['image'], BASE)
+        self.assertEqual(json.loads(self.compose_path.read_text())['services']['napcat']['image'], BASE)
 
     def test_compose_drift_rejected_before_pull(self):
-        self.compose_path.write_text(json.dumps({'services': {'web': {'image': IMG}}}))
+        self.compose_path.write_text(json.dumps({'services': {'napcat': {'image': IMG}}}))
         self.perform()
         self.assertFalse(any(a[0] == 'pull' for a in self.calls))
         self.assertEqual(json.loads((self.state / 'status.json').read_text())['phase'], 'blocked')
@@ -258,7 +258,7 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(json.loads((self.state / 'status.json').read_text())['phase'], 'blocked')
         self.assertTrue((self.state / 'pending.json').exists())
         self.assertEqual(json.loads((self.state / 'committed.json').read_text())['image'], IMG)
-        self.assertEqual(json.loads(self.compose_path.read_text())['services']['web']['image'], IMG)
+        self.assertEqual(json.loads(self.compose_path.read_text())['services']['napcat']['image'], IMG)
         self.assertEqual(len([a for a in self.calls if a[0] == 'compose' and 'up' in a]), 1)
 
     def test_interrupted_before_compose_commit_requires_recovery(self):
@@ -267,7 +267,7 @@ class UpdateTests(unittest.TestCase):
         with mock.patch.object(u, 'commit_compose_image', side_effect=crash):
             self.perform()
         self.assertTrue((self.state / 'pending.json').exists())
-        self.assertEqual(json.loads(self.compose_path.read_text())['services']['web']['image'], BASE)
+        self.assertEqual(json.loads(self.compose_path.read_text())['services']['napcat']['image'], BASE)
         self.assertEqual(json.loads((self.state / 'committed.json').read_text())['image'], BASE)
         self.calls.clear()
         self.perform()
@@ -319,7 +319,7 @@ class UpdateTests(unittest.TestCase):
         pull = next(a for a in self.calls if a[0] == 'pull')
         self.assertEqual(pull, ['pull', IMG])
         up = next(a for a in self.calls if a[0] == 'compose' and 'up' in a)
-        self.assertEqual(up[-6:], ['-d', '--no-deps', '--no-build', '--pull', 'never', 'web'])
+        self.assertEqual(up[-6:], ['-d', '--no-deps', '--no-build', '--pull', 'never', 'napcat'])
 
 
 class DiscoveryTests(unittest.TestCase):
@@ -406,8 +406,8 @@ class DiscoveryTests(unittest.TestCase):
         responses = [(200, [], b'{"token":"abc123"}'), (200, headers, manifest)]
         with mock.patch.object(u, 'registry_request', side_effect=responses) as registry:
             self.assertEqual(u._official_digest('1.2.3'), u.OFFICIAL + '@' + digest)
-            self.assertEqual(registry.call_args_list[0].args[0], '/token?service=ghcr.io&scope=repository:ljy2231/napcat-plus:pull')
-            self.assertEqual(registry.call_args_list[1].args[0], '/v2/ljy2231/napcat-plus/manifests/v1.2.3')
+            self.assertEqual(registry.call_args_list[0].args[0], '/token?service=ghcr.io&scope=repository:ljy2231/napcat-plus-beta:pull')
+            self.assertEqual(registry.call_args_list[1].args[0], '/v2/ljy2231/napcat-plus-beta/manifests/v1.2.3')
         for response in ((302, headers, manifest), (200, headers, manifest + b'x'), (200, [('Content-Type', 'text/html')], manifest), (200, headers + [('Docker-Content-Digest', digest)], manifest)):
             with self.subTest(response=response), mock.patch.object(u, 'registry_request', side_effect=[responses[0], response]), self.assertRaises((ValueError, json.JSONDecodeError)):
                 u._official_digest('1.2.3')
@@ -432,7 +432,7 @@ class PolicyTests(unittest.TestCase):
             (self.data / name).mkdir()
         self.policy = self.root / 'policy.json'
         self.compose_path = self.root / 'compose.json'
-        self.policy.write_text(json.dumps({'project': 'app', 'service': 'web', 'compose_file': str(self.compose_path), 'image': IMG, 'generation': 2}))
+        self.policy.write_text(json.dumps({'project': 'napcat-plus-beta', 'service': 'napcat', 'compose_file': str(self.compose_path), 'image': IMG, 'generation': 2}))
         self.socket_dir = self.root / 'socket-dir'
         self.socket_dir.mkdir()
         self.socket_path = self.socket_dir / 'updater.sock'
@@ -444,9 +444,9 @@ class PolicyTests(unittest.TestCase):
         self.volumes.append(f'{self.socket_dir}:{u.SOCKET_TARGET}:ro')
 
     def load(self, volumes, extra=None, socket_uid=0):
-        service = {'image': BASE, 'healthcheck': {'test': ['CMD', 'true']}, 'volumes': volumes}
+        service = {'image': BASE, 'container_name': 'napcat-plus-beta', 'hostname': 'napcat-plus-beta', 'ports': ['6100:6099/tcp'], 'healthcheck': {'test': ['CMD', 'true']}, 'volumes': volumes}
         service.update(extra or {})
-        self.compose_path.write_text(json.dumps({'services': {'web': service}}))
+        self.compose_path.write_text(json.dumps({'services': {'napcat': service}}))
         original_lstat = Path.lstat
 
         def socket_lstat(path, *args, **kwargs):
@@ -480,7 +480,7 @@ class PolicyTests(unittest.TestCase):
                 self.load([*self.volumes[:3], wrong])
 
     def test_container_identity_fields_are_preserved_but_validated(self):
-        self.assertEqual(self.load(self.volumes, {'container_name': 'napcat-plus', 'hostname': 'napcat-plus'})['image'], IMG)
+        self.assertEqual(self.load(self.volumes, {'container_name': 'napcat-plus-beta', 'hostname': 'napcat-plus-beta'})['image'], IMG)
         for bad in ({'container_name': '-bad'}, {'hostname': 'a b'}, {'container_name': 1}, {'hostname': ''}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.load(self.volumes, bad)
@@ -508,7 +508,7 @@ class PolicyTests(unittest.TestCase):
             self.load(self.volumes, socket_uid=None)
 
     def test_arbitrary_compose_path_rejected(self):
-        self.compose_path.write_text(json.dumps({'services': {'web': {'image': BASE, 'healthcheck': {'test': ['CMD', 'true']}, 'volumes': self.volumes}}}))
+        self.compose_path.write_text(json.dumps({'services': {'napcat': {'image': BASE, 'container_name': 'napcat-plus-beta', 'hostname': 'napcat-plus-beta', 'ports': ['6100:6099/tcp'], 'healthcheck': {'test': ['CMD', 'true']}, 'volumes': self.volumes}}}))
         with mock.patch.object(u, 'POLICY', self.policy), mock.patch.object(u, 'COMPOSE_FILE', self.root / 'other.json'), mock.patch.object(u, 'trusted_path'):
             with self.assertRaises(ValueError):
                 u.load_policy()
@@ -516,7 +516,7 @@ class PolicyTests(unittest.TestCase):
     def test_policy_and_compose_inside_data_are_rejected(self):
         unsafe = self.data / 'config' / 'compose.json'
         unsafe.write_text('{}')
-        self.policy.write_text(json.dumps({'project': 'app', 'service': 'web', 'compose_file': str(unsafe), 'image': IMG, 'generation': 2}))
+        self.policy.write_text(json.dumps({'project': 'napcat-plus-beta', 'service': 'napcat', 'compose_file': str(unsafe), 'image': IMG, 'generation': 2}))
         self.compose_path = unsafe
         with self.assertRaises(ValueError):
             self.load(self.volumes)

@@ -14,14 +14,12 @@ import stat
 import sys
 from pathlib import Path
 
-DIGEST = re.compile(r'^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$')
-NAME = re.compile(r'^[a-z0-9][a-z0-9_-]{0,62}$')
-HOSTNAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$')
+DIGEST = re.compile(r'^ghcr\.io/ljy2231/napcat-plus-beta@sha256:[a-f0-9]{64}$')
 ENV_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 VERSION = re.compile(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')
 MOUNTS = {'qq': '/app/.config/QQ', 'config': '/app/napcat/config', 'plugins': '/app/napcat/plugins'}
-SOCKET_DIR = '/run/napcat-docker-updater'
-SOCKET_TARGET = SOCKET_DIR
+SOCKET_DIR = '/run/napcat-plus-beta-updater'
+SOCKET_TARGET = '/run/napcat-docker-updater'
 SERVICE_KEYS = {'image', 'restart', 'environment', 'ports', 'volumes', 'healthcheck',
                 'container_name', 'hostname', 'stop_grace_period', 'networks', 'command', 'entrypoint'}
 
@@ -109,10 +107,10 @@ def validate_healthcheck(value):
 
 def build(resolved, project, service_name, data_root, origin, target_image, current_image, generation, current_version):
     origin = parse_origin(origin)
-    if not NAME.fullmatch(project) or not NAME.fullmatch(service_name):
+    if project != 'napcat-plus-beta' or service_name != 'napcat':
         raise PrepareError('项目或服务名非法')
-    if data_root != '/opt/napcat-plus':
-        raise PrepareError('当前更新器仅支持数据目录 /opt/napcat-plus')
+    if data_root != '/opt/napcat-plus-beta':
+        raise PrepareError('当前更新器仅支持数据目录 /opt/napcat-plus-beta')
     if not DIGEST.fullmatch(target_image) or not DIGEST.fullmatch(current_image):
         raise PrepareError('镜像必须是 repo@sha256:<64 位十六进制>')
     if not isinstance(current_version, str) or not VERSION.fullmatch(current_version):
@@ -144,8 +142,7 @@ def build(resolved, project, service_name, data_root, origin, target_image, curr
         raise PrepareError('不支持自定义 command 或 entrypoint')
     image = service.get('image')
     # Tag references are accepted only as configuration; they do not establish identity.
-    if (not isinstance(image, str) or not re.fullmatch(r'[a-z0-9][a-z0-9._:/-]*(?:@[a-z0-9]+:[a-f0-9]+)?', image)
-            or ('@' in image and image != current_image)):
+    if image not in (current_image, 'ghcr.io/ljy2231/napcat-plus-beta:v' + current_version):
         raise PrepareError('当前 Compose 镜像格式不受支持或与 --current-image 不一致')
     if 'networks' in service and service['networks'] not in ({'default': None}, {'default': {}}, ['default']):
         raise PrepareError('服务仅支持默认网络')
@@ -174,7 +171,8 @@ def build(resolved, project, service_name, data_root, origin, target_image, curr
     healthcheck = service.get('healthcheck')
     validate_healthcheck(healthcheck)
     ports = service.get('ports', [])
-    if not isinstance(ports, list):
+    if (not isinstance(ports, list) or len(ports) != 1 or not isinstance(ports[0], dict)
+            or ports[0].get('target') != 6099 or ports[0].get('protocol', 'tcp') != 'tcp'):
         raise PrepareError('端口格式不受支持')
     out = {'image': current_image, 'restart': service.get('restart', 'unless-stopped'),
            'environment': clean_env, 'ports': [port_string(port) for port in ports],
@@ -182,10 +180,9 @@ def build(resolved, project, service_name, data_root, origin, target_image, curr
     if out['restart'] not in ('no', 'always', 'on-failure', 'unless-stopped'):
         raise PrepareError('restart 策略不受支持')
     for key in ('container_name', 'hostname'):
-        if key in service:
-            if not isinstance(service[key], str) or not HOSTNAME.fullmatch(service[key]):
-                raise PrepareError(f'{key} 非法')
-            out[key] = service[key]
+        if service.get(key) != project:
+            raise PrepareError(f'{key} 必须与 Beta 项目同名')
+        out[key] = project
     if 'stop_grace_period' in service:
         value = service['stop_grace_period']
         if not isinstance(value, str) or not re.fullmatch(r'(?:[0-9]+(?:\.[0-9]+)?(?:ns|us|µs|ms|s|m|h))+', value):
@@ -193,7 +190,7 @@ def build(resolved, project, service_name, data_root, origin, target_image, curr
         out['stop_grace_period'] = value
     compose = {'services': {service_name: out}}
     policy = {'project': project, 'service': service_name,
-              'compose_file': '/etc/napcat-docker-updater/compose.json', 'image': target_image, 'generation': generation}
+              'compose_file': '/etc/napcat-plus-beta-updater/compose.json', 'image': target_image, 'generation': generation}
     baseline = {'generation': generation, 'image': current_image, 'version': current_version,
                 'policy_image': target_image}
     return compose, policy, baseline
@@ -290,14 +287,14 @@ def main(argv=None):
     parser.add_argument('--resolved', required=True)
     parser.add_argument('--project', required=True)
     parser.add_argument('--service', required=True)
-    parser.add_argument('--data-root', default='/opt/napcat-plus')
+    parser.add_argument('--data-root', default='/opt/napcat-plus-beta')
     parser.add_argument('--origin', required=True)
     parser.add_argument('--target-image', required=True)
     parser.add_argument('--current-image', required=True, help='调用方已核对运行容器 image ID 的当前 digest')
     parser.add_argument('--current-version', required=True, help='调用方已验证对应当前 digest 的正式版本')
     parser.add_argument('--generation', type=int, required=True)
-    parser.add_argument('--out-dir', default='/etc/napcat-docker-updater')
-    parser.add_argument('--state-dir', default='/var/lib/napcat-docker-updater')
+    parser.add_argument('--out-dir', default='/etc/napcat-plus-beta-updater')
+    parser.add_argument('--state-dir', default='/var/lib/napcat-plus-beta-updater')
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args(argv)
     try:

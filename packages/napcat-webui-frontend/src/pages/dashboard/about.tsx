@@ -36,7 +36,7 @@ function VersionInfo () {
           )
           : (
             <div className='flex items-center gap-2'>
-              <Chip size='sm' color='default' variant='flat' className='text-default-500'>Napcat-Plus {consoleVersion.error ? '未知' : consoleVersion.data?.version || '读取中'}</Chip>
+              <Chip size='sm' color='default' variant='flat' className='text-default-500'>Napcat-Plus Beta {consoleVersion.error ? '未知' : consoleVersion.data?.version || '读取中'}</Chip>
               <Chip size='sm' color='primary' variant='flat'>NapCat Core {data?.version}</Chip>
             </div>
           )}
@@ -73,7 +73,7 @@ export default function AboutPage () {
   ];
 
   const links = [
-    { icon: <BsGithub />, name: 'Napcat-Plus 项目', href: 'https://github.com/ljy2231/Napcat-Plus' },
+    { icon: <BsGithub />, name: 'Napcat-Plus Beta 项目', href: 'https://github.com/ljy2231/napcat-plus-beta' },
     { icon: <BsTelegram />, name: 'Telegram', href: 'https://t.me/napcatplus' },
   ];
 

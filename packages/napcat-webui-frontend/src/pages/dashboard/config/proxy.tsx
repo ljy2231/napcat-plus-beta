@@ -76,7 +76,7 @@ export default function ProxySettings () {
       <div className='flex flex-wrap gap-2'>{modes.map(({ mode, label }) => <Button key={mode} type='button' size='sm' variant={draft[key].mode === mode ? 'flat' : 'bordered'} color={draft[key].mode === mode ? 'primary' : 'default'} aria-pressed={draft[key].mode === mode} isDisabled={saving} onPress={() => change(key, proxyModeValue(draft[key], mode))}>{label}</Button>)}</div>
       {draft[key].mode === 'custom' && <Input aria-label={key === 'github' ? 'GitHub 自定义代理地址' : 'Docker 自定义代理地址'} label='代理地址' variant='bordered' value={draft[key].url} onValueChange={(url) => change(key, { ...draft[key], url })} isDisabled={saving} placeholder={key === 'github' ? 'https://proxy.example.com/' : 'https://registry.example.com'} description={key === 'github' ? '支持路径前缀，代理后会拼接完整原始 URL。' : '仅填 registry 地址与端口，不包含路径。'} />}
       {draft[key].mode === 'builtin' && <p className='text-xs text-default-500 break-all'>{BUILTIN_PROXY_URL}</p>}
-      {key === 'docker' && <p className='text-xs text-default-500'>用于网页镜像更新下载，不影响全机 Docker daemon。网页 Docker 更新仍需宿主更新器。</p>}
+      {key === 'docker' && <p className='text-xs text-default-500'>用于下载 Beta 镜像 ghcr.io/ljy2231/napcat-plus-beta，不影响全机 Docker daemon。网页 Docker 更新仍需宿主更新器。</p>}
       {results && <p role='status' className={`text-sm ${results[key].ok ? 'text-success' : 'text-danger'}`}>{results[key].ok ? '连接成功' : '连接失败'}：{results[key].message}</p>}
     </section>)}
     {thirdParty && <p className='rounded-xl bg-warning-50 p-3 text-xs text-warning-700'>代理流量经过第三方，仍建议只传输必要的公开请求；不向代理发送账号 Token，请勿在代理地址中填写凭据。自定义 HTTP 代理没有传输加密，可能被查看或篡改。</p>}

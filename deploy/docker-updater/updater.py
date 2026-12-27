@@ -24,25 +24,23 @@ import threading
 import time
 from pathlib import Path
 
-POLICY = Path('/etc/napcat-docker-updater/policy.json')
-COMPOSE_FILE = Path('/etc/napcat-docker-updater/compose.json')
-STATE = Path('/var/lib/napcat-docker-updater')
-SOCKET_DIR = Path('/run/napcat-docker-updater')
+POLICY = Path('/etc/napcat-plus-beta-updater/policy.json')
+COMPOSE_FILE = Path('/etc/napcat-plus-beta-updater/compose.json')
+STATE = Path('/var/lib/napcat-plus-beta-updater')
+SOCKET_DIR = Path('/run/napcat-plus-beta-updater')
 SOCKET = str(SOCKET_DIR / 'updater.sock')
 SOCKET_TARGET = '/run/napcat-docker-updater'
 # Only these three dedicated bind mounts are permitted. The app container must
 # never be able to mount arbitrary host paths or the Docker daemon socket.
-DATA_ROOT = Path('/opt/napcat-plus')
+DATA_ROOT = Path('/opt/napcat-plus-beta')
 MOUNTS = {'qq': '/app/.config/QQ', 'config': '/app/napcat/config', 'plugins': '/app/napcat/plugins'}
 DOCKER = '/usr/bin/docker'
-IMAGE = re.compile(r'^(?:[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}|napcat-updater-verified:[a-f0-9]{64})$')
-NAME = re.compile(r'^[a-z0-9][a-z0-9_-]{0,62}$')
-HOSTNAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$')
+IMAGE = re.compile(r'^(?:ghcr\.io/ljy2231/napcat-plus-beta@sha256:[a-f0-9]{64}|napcat-plus-beta-updater-verified:[a-f0-9]{64})$')
 ID = re.compile(r'^sha256:[a-f0-9]{64}$')
-OFFICIAL = 'ghcr.io/ljy2231/napcat-plus'
+OFFICIAL = 'ghcr.io/ljy2231/napcat-plus-beta'
 SOURCES = {'ghcr': OFFICIAL}
 RELEASE_HOST = 'api.github.com'
-RELEASE_PATH = '/repos/ljy2231/Napcat-Plus/releases/latest'
+RELEASE_PATH = '/repos/ljy2231/napcat-plus-beta/releases/latest'
 SEMVER = re.compile(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')
 DISCOVERY_SLOT = threading.BoundedSemaphore(1)
 PROXY_CONFIG = DATA_ROOT / 'config/console-proxy.json'
@@ -94,7 +92,7 @@ def validate_proxy_url(value, kind):
 
 
 def image_digest(reference):
-    if reference.startswith('napcat-updater-verified:'):
+    if reference.startswith('napcat-plus-beta-updater-verified:'):
         return 'sha256:' + reference.split(':', 1)[1]
     return reference.split('@', 1)[1]
 
@@ -110,9 +108,9 @@ def proxy_download(endpoint, object_path, output, limit, expected=None):
     conn = cls(parsed.hostname, parsed.port, **opts)
     deadline = time.monotonic() + 300
     try:
-        conn.request('GET', '/v2/ghcr.io/ljy2231/napcat-plus/' + object_path,
+        conn.request('GET', '/v2/ghcr.io/ljy2231/napcat-plus-beta/' + object_path,
                      headers={'Accept': 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json',
-                              'Accept-Encoding': 'identity', 'User-Agent': 'napcat-docker-updater'})
+                              'Accept-Encoding': 'identity', 'User-Agent': 'napcat-plus-beta-updater'})
         sock = conn.sock
         response = conn.getresponse()
         if response.status != 200: raise ValueError('proxy returned non-200; redirects/auth unsupported')
@@ -175,7 +173,7 @@ def import_proxy_image(endpoint, official_ref):
             raise ValueError('unsupported image descriptor')
     if config['size'] > 1048576 or sum(d['size'] for d in descriptors) > 8 * 1024**3:
         raise ValueError('image download budget exceeded')
-    target = 'napcat-updater-verified:' + digest.split(':', 1)[1]
+    target = 'napcat-plus-beta-updater-verified:' + digest.split(':', 1)[1]
     with tempfile.TemporaryDirectory(prefix='proxy-image-', dir=STATE) as directory:
         root = Path(directory)
         config_name = config['digest'].split(':', 1)[1] + '.json'
@@ -289,7 +287,7 @@ def _fetch_latest_version(proxy=None):
     conn = connection_type(endpoint.hostname, endpoint.port, **options)
     try:
         conn.request('GET', endpoint.path, headers={'Accept': 'application/vnd.github+json',
-                     'User-Agent': 'napcat-docker-updater', 'Accept-Encoding': 'identity'})
+                     'User-Agent': 'napcat-plus-beta-updater', 'Accept-Encoding': 'identity'})
         sock = conn.sock
         response = conn.getresponse()
         if response.status != 200:
@@ -351,15 +349,25 @@ def registry_request(path, headers, limit):
 
 
 def _official_digest(version):
+    return _official_manifest(version)[0]
+
+
+def _official_manifest(version):
+    version_parts(version)
     # No challenge redirects: always use the hard-coded anonymous token scope.
-    status, _, data = registry_request('/token?service=ghcr.io&scope=repository:ljy2231/napcat-plus:pull',
+    status, _, data = registry_request('/token?service=ghcr.io&scope=repository:ljy2231/napcat-plus-beta:pull',
                                        {'Accept': 'application/json', 'Accept-Encoding': 'identity'}, 32768)
     if status != 200:
         raise ValueError('registry token request failed')
     token = json.loads(data).get('token')
     if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9._~+/=-]{1,16384}', token):
         raise ValueError('invalid registry token')
-    path = '/v2/ljy2231/napcat-plus/manifests/v' + version
+    official, manifest = _registry_manifest(token, 'v' + version)
+    return official, manifest, token
+
+
+def _registry_manifest(token, reference):
+    path = '/v2/ljy2231/napcat-plus-beta/manifests/' + reference
     types = ('application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json',
              'application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json')
     status, headers, data = registry_request(path, {'Authorization': 'Bearer ' + token,
@@ -376,7 +384,31 @@ def _official_digest(version):
     declared = [v for k, v in headers if k.lower() == 'docker-content-digest']
     if len(declared) != 1 or declared[0] != digest:
         raise ValueError('registry digest mismatch')
-    return OFFICIAL + '@' + digest
+    return OFFICIAL + '@' + digest, manifest
+
+
+def official_identity(version):
+    """Return the trusted index/manifest/config IDs for a retagged amd64 image."""
+    official, manifest, token = _official_manifest(version)
+    digest = image_digest(official)
+    ids = {digest}
+    if manifest['mediaType'] in ('application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json'):
+        choices = [item['digest'] for item in manifest['manifests']
+                   if item.get('platform', {}).get('os') == 'linux'
+                   and item['platform'].get('architecture') == 'amd64'
+                   and item['platform'].get('variant') in (None, '')]
+        if len(choices) != 1 or not ID.fullmatch(choices[0]):
+            raise ValueError('ambiguous amd64 manifest')
+        child, manifest = _registry_manifest(token, choices[0])
+        if image_digest(child) != choices[0]:
+            raise ValueError('amd64 manifest mismatch')
+        ids.add(choices[0])
+    if manifest['mediaType'] not in ('application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json'):
+        raise ValueError('invalid image manifest')
+    config = manifest['config']['digest']
+    if not ID.fullmatch(config):
+        raise ValueError('invalid image config')
+    return official, ids, config
 
 
 def resolve_digest(version, source, expected_digest=None, proxy=None):
@@ -391,7 +423,7 @@ def resolve_digest(version, source, expected_digest=None, proxy=None):
         target = import_proxy_image(proxy['docker']['url'], official_ref)
     else:
         run(['pull', target], 600)
-    if not target.startswith('napcat-updater-verified:'):
+    if not target.startswith('napcat-plus-beta-updater-verified:'):
         pulled = json.loads(run(['image', 'inspect', '--format', '{{json .RepoDigests}}', target]))
         if not isinstance(pulled, list) or not all(isinstance(d, str) for d in pulled) or target not in pulled:
             raise ValueError('pulled image digest does not match fixed repository')
@@ -463,7 +495,7 @@ def journal_error(stage, error):
             'command_failed' if isinstance(error, subprocess.CalledProcessError) else
             'io_error' if isinstance(error, OSError) else
             'validation_error' if isinstance(error, (ValueError, KeyError, TypeError)) else 'unexpected')
-    print(f'napcat-docker-updater: stage={stage} error={kind}', file=sys.stderr, flush=True)
+    print(f'napcat-plus-beta-updater: stage={stage} error={kind}', file=sys.stderr, flush=True)
 
 
 def public_status(value, now=None):
@@ -493,7 +525,7 @@ def load_policy():
         raise ValueError('invalid policy keys')
     if not isinstance(p['generation'], int) or isinstance(p['generation'], bool) or p['generation'] < 1:
         raise ValueError('invalid generation')
-    if not all(isinstance(p[k], str) and NAME.fullmatch(p[k]) for k in ('project', 'service')):
+    if p['project'] != 'napcat-plus-beta' or p['service'] != 'napcat':
         raise ValueError('invalid project or service')
     if not isinstance(p['image'], str) or not IMAGE.fullmatch(p['image']) or '@sha256:' not in p['image'] or p['image'].startswith('-'):
         raise ValueError('image must be a repository pinned by sha256 digest')
@@ -517,7 +549,7 @@ def load_policy():
     # renaming it (hostname changes can alter the QQ device fingerprint).
     for key in ('container_name', 'hostname'):
         value = service.get(key)
-        if value is not None and (not isinstance(value, str) or not HOSTNAME.fullmatch(value)):
+        if value != p['project']:
             raise ValueError('invalid container name or hostname')
     # Three fixed data directories and one fixed read-only socket-directory bind.
     # A read-only bind does NOT prevent connecting to the Unix socket; the app
@@ -526,7 +558,7 @@ def load_policy():
     trusted_path(SOCKET_DIR)
     socket_info = Path(SOCKET).lstat()
     try:
-        socket_gid = grp.getgrnam('napcat-updater').gr_gid
+        socket_gid = grp.getgrnam('napcat-plus-beta-updater').gr_gid
     except KeyError as exc:
         raise ValueError('updater socket group missing') from exc
     if (not stat.S_ISSOCK(socket_info.st_mode) or socket_info.st_uid != 0 or
@@ -544,7 +576,7 @@ def load_policy():
         st = source.lstat()
         if not stat.S_ISDIR(st.st_mode) or source.is_symlink() or source.resolve(strict=True) != source:
             raise ValueError('invalid data mount source')
-        protected = (POLICY, Path(p['compose_file']), Path('/usr/local/libexec/napcat-docker-updater'), STATE, Path(SOCKET))
+        protected = (POLICY, Path(p['compose_file']), Path('/usr/local/libexec/napcat-plus-beta-updater'), STATE, Path(SOCKET))
         if any(source == item or source in item.parents or item in source.parents for item in protected):
             raise ValueError('data mount overlaps updater trust boundary')
     return p
@@ -706,7 +738,7 @@ def perform(source='ghcr', expected_version=None, expected_digest=None):
                     return
                 override.write_text(json.dumps({'services': {p['service']: {'image': target}}}))
                 # Keep the old ID reachable even if the old container is replaced/pruned.
-                backup = f"napcat-updater-backup-{p['project']}-{p['service']}:previous"
+                backup = f"napcat-plus-beta-updater-backup-{p['project']}-{p['service']}:previous"
                 run(['tag', old_id, backup])
                 atomic_json(pending_file, {'old_image_id': old_id, 'backup_tag': backup,
                                            'target_image': target, 'official_image': official_ref,

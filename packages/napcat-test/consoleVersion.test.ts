@@ -33,8 +33,8 @@ describe('Napcat-Plus release check', () => {
   test('uses only the fixed GitHub API, without credentials, and compares releases', async () => {
     mockReply({ body: release('v0.6.0') });
     const check = createConsoleVersionChecker();
-    expect(await check('0.5.1')).toEqual({ currentVersion: '0.5.1', latestVersion: '0.6.0', status: 'available', releaseUrl: 'https://github.com/ljy2231/Napcat-Plus/releases/tag/v0.6.0' });
-    expect(httpsGet).toHaveBeenCalledWith('https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest', { headers: { 'User-Agent': 'Napcat-Plus-Version-Check', Accept: 'application/vnd.github+json' } }, expect.any(Function));
+    expect(await check('0.5.1')).toEqual({ currentVersion: '0.5.1', latestVersion: '0.6.0', status: 'available', releaseUrl: 'https://github.com/ljy2231/napcat-plus-beta/releases/tag/v0.6.0' });
+    expect(httpsGet).toHaveBeenCalledWith('https://api.github.com/repos/ljy2231/napcat-plus-beta/releases/latest', { headers: { 'User-Agent': 'Napcat-Plus-Version-Check', Accept: 'application/vnd.github+json' } }, expect.any(Function));
     expect((await check('0.6.0')).status).toBe('current');
     expect((await check('0.7.0')).status).toBe('unknown');
     expect(httpsGet).toHaveBeenCalledTimes(1);
@@ -44,7 +44,7 @@ describe('Napcat-Plus release check', () => {
     mockReply({ body: release('v0.6.0') });
     const check = createConsoleVersionChecker();
     await check('0.5.6');
-    const endpoint = 'https://proxy.example/https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest';
+    const endpoint = 'https://proxy.example/https://api.github.com/repos/ljy2231/napcat-plus-beta/releases/latest';
     await check('0.5.6', endpoint);
     expect(httpsGet).toHaveBeenLastCalledWith(endpoint, expect.any(Object), expect.any(Function));
     expect(httpsGet).toHaveBeenCalledTimes(2);

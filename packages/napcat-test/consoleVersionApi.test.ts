@@ -38,7 +38,7 @@ describe('authenticated Console update check', () => {
     expect(check).not.toHaveBeenCalled();
   });
   test('allows a valid credential and returns the checker result', async () => {
-    const result = { currentVersion: '0.6.1', latestVersion: '0.6.2', status: 'available' };
+    const result = { currentVersion: '0.6.2', latestVersion: '0.6.3', status: 'available' };
     check.mockResolvedValueOnce(result);
     const credential = AuthHelper.signCredential(AuthHelper.generatePasswordHash('test-token'));
     const authorization = Buffer.from(JSON.stringify(credential)).toString('base64');
