@@ -1,0 +1,65 @@
+"""End-to-end test for a disposable GitHub-hosted runner with no account data."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+import urllib.request
+
+if os.getenv('GITHUB_ACTIONS') != 'true' or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted':
+    raise SystemExit('Run only through the disposable beta-host job')
+origin = 'http://127.0.0.1:6100'
+expected = json.loads(Path('package.json').read_text())['version']
+headers = {'Origin': origin, 'Content-Type': 'application/json'}
+
+
+def api(route, body=None):
+    request = urllib.request.Request(origin + '/api/' + route,
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers=headers)
+    with urllib.request.urlopen(request, timeout=50) as response:
+        result = json.load(response)
+    if result.get('code') != 0:
+        raise RuntimeError('Unexpected response for ' + route)
+    return result['data']
+
+
+def login():
+    headers.pop('Authorization', None)
+    digest = hashlib.sha256((os.environ['WEBUI_TOKEN'] + '.napcat').encode()).hexdigest()
+    headers['Authorization'] = 'Bearer ' + api('auth/login', {'hash': digest})['Credential']
+    assert api('Console/docker-update/status')['enabled'] is True
+    return api('Console/status')['version']
+
+
+current = login()
+preview = api('Console/docker-update/preview')
+assert preview['version'] == expected
+print('WebUI:', current, 'Beta release:', preview['version'], 'verified digest:', preview['digest'])
+if os.environ['MODE'] == 'retrofit':
+    assert current == '0.6.1'
+    result = api('Console/docker-update/update', {'source': 'ghcr', 'expectedVersion': expected,
+                                                  'expectedDigest': preview['digest']})
+    assert result['accepted'] is True
+    deadline = time.monotonic() + 480
+    last = None
+    while time.monotonic() < deadline:
+        status = json.loads(subprocess.check_output(['sudo', 'curl', '-fsS', '--max-time', '10', '--unix-socket',
+                                                     '/run/napcat-plus-beta-updater/updater.sock', 'http://localhost/status']))
+        phase = status['phase']
+        if phase != last:
+            print('Update phase:', phase, flush=True)
+            last = phase
+        if phase == 'succeeded':
+            break
+        if phase in ('failed', 'blocked', 'rate_limited'):
+            raise RuntimeError(status['message'])
+        time.sleep(3)
+    else:
+        raise TimeoutError('Update did not complete')
+    assert login() == expected
+else:
+    assert current == expected
+assert api('Console/update/check')['currentVersion'] == expected
+print('Verified live Beta WebUI and updater:', expected)
