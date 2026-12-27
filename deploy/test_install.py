@@ -30,6 +30,8 @@ args = sys.argv[1:]
 with open(os.environ["MOCK_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps([name, *args]) + "\n")
 if name == "python3":
+    if args[:2] == ["-I", "-c"]:
+        sys.exit(int(os.environ.get("MOCK_SETUP_FAIL", "0")))
     if args and args[0] == "-c":
         os.execv("/usr/bin/python3", ["/usr/bin/python3", *args])
     if len(args) < 2:
@@ -57,6 +59,9 @@ if name == "python3":
 if name == "docker":
     if args == ["compose", "version"]:
         sys.exit(int(os.environ.get("MOCK_COMPOSE_VERSION_FAIL", "0")))
+    if args[:2] == ["inspect", "--format"]:
+        print(os.environ.get("MOCK_HEALTH", "healthy"))
+        sys.exit(0)
     if args == ["info"]:
         sys.exit(int(os.environ.get("MOCK_INFO_FAIL", "0")))
 if name == "docker" and "image" in args and "inspect" in args:
@@ -164,6 +169,47 @@ class InstallerTests(unittest.TestCase):
                 os.close(slave)
         calls = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
         return result, calls, resolved
+
+    def updater_fixture(self):
+        # Only the test copy sees a simulated supported host. The Python setup
+        # launcher is a mock and must never reach real Docker/systemd.
+        self.install = self.root / 'beta-default'
+        script = self.root / "install-beta.sh"
+        source = SCRIPTS[0].read_text().replace('/opt/napcat-plus-beta', str(self.install))
+        source = source.replace('(( EUID != 0 ))', 'false').replace('/run/systemd/system', str(self.bin))
+        source = source.replace('/etc/napcat-plus-beta-updater', str(self.root / 'managed'))
+        source = source.replace('/var/lib/napcat-plus-beta-updater', str(self.root / 'state'))
+        script.write_text(source)
+        return script
+
+    def test_auto_setup_requires_health_and_reports_actual_result(self):
+        script = self.updater_fixture()
+        for options, invoked, success in [({}, True, True), ({'MOCK_SETUP_FAIL': '1'}, True, False),
+                                           ({'MOCK_HEALTH': 'unhealthy'}, False, False),
+                                           ({'MOCK_CURL_FAIL': '1'}, False, False)]:
+            with self.subTest(options=options):
+                result, calls, _ = self.run_installer(script, pipe_script=True, options={
+                    'NAPCAT_PLUS_ORIGIN': 'https://beta.example.com/', **options})
+                setup = [c for c in calls if c[:3] == ['python3', '-I', '-c']]
+                self.assertEqual(len(setup), int(invoked))
+                if invoked:
+                    self.assertEqual(setup[0][-1], 'https://beta.example.com')
+                    self.assertTrue(any(c[:2] == ['docker', 'inspect'] for c in calls[:calls.index(setup[0])]))
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual('网页更新器已启用' in result.stdout, success)
+
+    def test_opt_out_and_managed_install_guard(self):
+        script = self.updater_fixture()
+        result, calls, path = self.run_installer(script, options={'NAPCAT_PLUS_UPDATER': 'off'})
+        self.assertEqual(result.returncode, 0)
+        self.assertFalse(any(c[0] == 'python3' for c in calls))
+        (self.root / 'managed').mkdir()
+        (path / 'compose.yaml').write_text('managed')
+        for mode in ['auto', 'off']:
+            result, calls, _ = self.run_installer(script, options={'NAPCAT_PLUS_UPDATER': mode})
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(calls, [])
+            self.assertEqual((path / 'compose.yaml').read_text(), 'managed')
 
     def test_absolute_path_custom_settings_and_arguments(self):
         for script in SCRIPTS:

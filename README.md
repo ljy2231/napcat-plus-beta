@@ -6,38 +6,63 @@
 
 ## 安装
 
-需要 Linux amd64、Docker 和 Docker Compose，以及 Docker 和安装目录的写入权限（通常使用 root）。
+新装默认启用 Beta 网页更新器，需要 Linux amd64、root、systemd、Python 3、标准 rootful Docker 和 Compose 插件 ≥ 2.20.0。**已安装 Beta v0.6.1？请直接[补装更新器](#网页更新器)，无需重装。**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deploy/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deploy/install.sh | sudo bash
 ```
 
-脚本会拉取 `ghcr.io/ljy2231/napcat-plus-beta:v0.6.1`、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。默认端口 `6100`，数据保存在 `/opt/napcat-plus-beta` 下的 `qq/`、`config/`、`plugins/`。
+脚本会拉取 `ghcr.io/ljy2231/napcat-plus-beta:v0.6.2`、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。默认端口 `6100`，数据保存在 `/opt/napcat-plus-beta` 下的 `qq/`、`config/`、`plugins/`。
 
 默认直连官方 GHCR。生成或沿用 Token 后，交互终端会询问「是否使用镜像站拉取（y/N）」；选择 `y` 后检测候选站，列出可用状态和耗时，再输入序号选择，`0` 使用官方直连。通过 `curl | bash` 安装时从 `/dev/tty` 读取选择，不读取管道中的脚本内容；没有交互终端时默认直连。
 
 候选站包括 `https://hub.002230.xyz:50000/`、`https://hub.mcydc.xyz/`、[南京大学 GHCR 镜像](https://doc.nju.edu.cn/books/e1654/page/ghcr) 和 `https://ghcr.dockerproxy.net/`。四个站点均使用 HTTPS。脚本每次检测目标镜像清单与官方摘要是否一致，不保证完整下载速度。选择镜像站需要 Python 3，并仍需直连官方 GHCR 获取可信摘要。脚本不修改全机 Docker 配置、不向镜像站发送账号 Token。自定义非官方镜像请使用 `NAPCAT_PLUS_MIRROR=direct`。不要将 WebUI 无保护地暴露到公网。
 
-可通过环境变量调整安装配置：
+启用更新器会在容器健康后备份数据并短暂重建一次，允许网页请求更新到本 Beta 仓库的已发布版本。容器只挂载受限更新接口，不挂载 Docker socket。如需跳过，在管道右侧使用 `sudo env NAPCAT_PLUS_UPDATER=off bash`。自定义目录或第三方镜像不自动启用。请检查安装末尾的实际启用结果。
+
+反向代理、公网 NAT 或多网卡时，请显式指定浏览器地址，例如将管道右侧换成 `sudo env NAPCAT_PLUS_ORIGIN=https://qq.example.com bash`。可通过环境变量调整安装配置：
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
 | `NAPCAT_PLUS_PORT` | `6100` | 宿主端口 |
 | `NAPCAT_PLUS_DIR` | `/opt/napcat-plus-beta` | 安装及数据目录 |
 | `NAPCAT_PLUS_BIND` | `0.0.0.0` | 监听地址，反向代理后可设为 `127.0.0.1` |
-| `NAPCAT_PLUS_IMAGE` | `ghcr.io/ljy2231/napcat-plus-beta:v0.6.1` | 指定容器镜像和版本 |
+| `NAPCAT_PLUS_IMAGE` | `ghcr.io/ljy2231/napcat-plus-beta:v0.6.2` | 指定容器镜像和版本 |
 | `NAPCAT_PLUS_MIRROR` | 交互询问，无终端时直连 | `direct` 或列表中候选站的完整 URL，用于无人值守安装 |
+| `NAPCAT_PLUS_UPDATER` | `auto` | 自动启用或指定 `off` 跳过 |
+| `NAPCAT_PLUS_ORIGIN` | 本机 IP 和宿主端口组成的 HTTP 地址 | 必须匹配浏览器来源，不含 `/webui/` 等路径 |
 
-Beta 的 Compose 项目名和容器名均为 `napcat-plus-beta`。请勿与正式版共用数据目录或启用正式版宿主更新器。重复安装会保留数据和 Token，但会重写 Compose 文件，覆盖手动修改的 Compose 配置。
+Beta 的 Compose 项目名和容器名均为 `napcat-plus-beta`。请勿与正式版共用数据目录或启用正式版宿主更新器。已受管或有启用记录时，安装器会停止，避免覆盖配置。
+
+## 网页更新器
+
+**已有 Beta v0.6.1：** 保持原容器运行且健康。仅适用于默认目录的一键安装。先备份重要数据，把下面的 `ORIGIN` 换成浏览器实际使用的协议、主机和端口（不含路径），再在 Docker 宿主机上执行。首次只读预检，不会重建容器：
+
+```bash
+ORIGIN='http://192.168.1.10:6100'
+sudo curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/v0.6.2/deploy/enable-updates.sh -o /root/enable-napcat-beta-updates.sh &&
+  sudo bash /root/enable-napcat-beta-updates.sh --origin "$ORIGIN"
+```
+
+预检通过后在同一终端执行：
+
+```bash
+sudo bash /root/enable-napcat-beta-updates.sh --origin "$ORIGIN" --apply --accept-official-releases
+```
+
+执行即授权宿主信任本 Beta 仓库的正式 Release 和对应 GHCR 摘要。补装本身不改变当前应用版本，保留 Token、端口、QQ 数据、配置和插件。看到启用成功后刷新「关于与版本 → Docker 更新」，在该面板预检并确认升级。旧版普通版本卡片仍指向原仓库，升级后才会切换。也可在上面的启用命令末尾加 `--upgrade` 请求首次更新。
+
+失败时不要删除启用记录或反复运行脚本；检查 `sudo systemctl status napcat-plus-beta-updater.socket` 与 `/var/lib/napcat-plus-beta-updater-setup/` 下的启用日志。2FA、特殊 Docker 环境、反向代理和恢复方法见[宿主更新器说明](deploy/docker-updater/README.md)。
 
 ## 使用与更新
 
 - **登录 QQ**：打开安装完成后显示的 WebUI 地址，使用 Token 进入控制台。
 - **连接 GSCore**：将服务加入同一 Docker 网络，填写 `ws://<GSCore服务名>:8765`。QQ 登录后检查连接状态；启用内置连接前停用旧桥接插件，避免重复收发。GSCore 需自行部署，仅连接可信实例，公网使用 `wss://` 和 Token。
-- **升级**：先停止实例并备份三个数据目录，再指定目标版本重新安装：
+- **已启用更新器**：使用网页更新，不要重新执行安装脚本。
+- **未受管的手动升级**：先停止实例并备份三个数据目录，再指定目标版本和原有安装参数重新安装：
 
 ```bash
-NAPCAT_PLUS_IMAGE='ghcr.io/ljy2231/napcat-plus-beta:<目标版本标签>' \
+NAPCAT_PLUS_UPDATER=off NAPCAT_PLUS_IMAGE='ghcr.io/ljy2231/napcat-plus-beta:<目标版本标签>' \
   bash -c "$(curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deploy/install.sh)"
 ```
 
@@ -53,12 +78,12 @@ docker compose -f /opt/napcat-plus-beta/compose.yaml down
 
 ## 从源码部署与开发
 
-源码部署：
+源码部署使用独立的开发目录和项目名称，不自动启用宿主更新器：
 
 ```bash
 cp deploy/.env.example deploy/.env
 # 编辑 deploy/.env，将 WEBUI_TOKEN 改为随机强密码
-mkdir -p /opt/napcat-plus/{qq,config,plugins}
+mkdir -p /opt/napcat-plus-beta-dev/{qq,config,plugins}
 docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
 ```
 
@@ -89,9 +114,9 @@ QQ 侧状态显示默认开启，QQ 登录后在任意群聊或私聊发送 `#na
 
 系统配置 → 代理设置中可分别选择 GitHub 和 Docker 的「空（直连）」「使用内置代理」「自定义」。默认直连；保存立即应用，测试连接仅测试草稿、不保存。
 
-- GitHub URL 前缀用于控制台正式版本检查，例如 `https://hub.002230.xyz:50000/https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest`。
+- GitHub URL 前缀用于控制台正式版本检查，例如 `https://hub.002230.xyz:50000/https://api.github.com/repos/ljy2231/napcat-plus-beta/releases/latest`。
 - Docker 为 HubProxy 兼容的 registry 服务地址，例如 `https://hub.002230.xyz:50000/`，用于宿主网页更新器下载镜像，不修改全机 Docker daemon。首次仍需启用宿主更新器，安装代理设置页面不会自动授予宿主权限。
-- 当前源码的内置代理使用 HTTPS。已发布的 v0.5.6 镜像仍使用旧地址，可选择「自定义」填写上述 HTTPS 地址。
+- 内置代理使用 HTTPS。
 - 第三方代理可看到请求内容，应用不向代理发送账号 Token。自定义 HTTP 代理不加密传输，流量可能被查看或篡改。Docker 下载仍需直连官方 GHCR 核验摘要；失败时不会自动回退。
 - 配置文件为数据配置目录中的 `console-proxy.json`。已有宿主更新服务需同步升级更新器程序，单独替换应用镜像不会更新宿主程序。
 
@@ -100,7 +125,7 @@ QQ 侧状态显示默认开启，QQ 登录后在任意群聊或私聊发送 `#na
 - 保留二维码、快捷登录、密码与验证流程，以及 OneBot、聊天、文件和插件功能。
 - 内置 GSCore 适配器不保证覆盖旧插件全部扩展，切换前请用测试账号验证。
 - 原生 QQ 环境、账号风控及平台变化可能影响可用性，单元测试不能替代真实环境验证。
-- 详细改造和测试边界见 [改造说明](docs/console-changes.md)；问题反馈请到 [Issues](https://github.com/ljy2231/Napcat-Plus/issues)，并隐去账号、Token 和二维码等敏感信息。
+- 详细改造和测试边界见 [改造说明](docs/console-changes.md)；问题反馈请到 [Issues](https://github.com/ljy2231/napcat-plus-beta/issues)，并隐去账号、Token 和二维码等敏感信息。
 - 基线为 [ljy2231/NapCatQQ@72912f2](https://github.com/ljy2231/NapCatQQ/commit/72912f293924f43463b5976b01fc094a8ae11481)，原项目为 [NapNeko/NapCatQQ](https://github.com/NapNeko/NapCatQQ)，Copyright © 2024 Mlikiowa。
 - Napcat-Plus Beta 采用 [MIT 许可证](LICENSE)。使用、修改或分发本项目时，请保留版权声明和许可文本。
 - 本许可不改变上游原项目的许可。QQ 客户端、第三方依赖及带有独立许可证的组件仍适用各自的许可条款。

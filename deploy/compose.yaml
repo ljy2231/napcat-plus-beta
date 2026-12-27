@@ -1,4 +1,4 @@
-name: ${COMPOSE_PROJECT_NAME:-napcat-plus-beta}
+name: ${COMPOSE_PROJECT_NAME:-napcat-plus-beta-dev}
 services:
   console:
     image: napcat-plus-beta:0.6.2
@@ -14,13 +14,13 @@ services:
       # Localhost by default. Use SSH forwarding or an authenticated TLS proxy.
       - "${BIND_HOST:-127.0.0.1}:${WEBUI_PORT:-6100}:6099"
     volumes:
-      - ${NAPCAT_PLUS_DIR:-/opt/napcat-plus-beta}/qq:/app/.config/QQ
-      - ${NAPCAT_PLUS_DIR:-/opt/napcat-plus-beta}/config:/app/napcat/config
-      - ${NAPCAT_PLUS_DIR:-/opt/napcat-plus-beta}/plugins:/app/napcat/plugins
+      - ${NAPCAT_PLUS_DIR:-/opt/napcat-plus-beta-dev}/qq:/app/.config/QQ
+      - ${NAPCAT_PLUS_DIR:-/opt/napcat-plus-beta-dev}/config:/app/napcat/config
+      - ${NAPCAT_PLUS_DIR:-/opt/napcat-plus-beta-dev}/plugins:/app/napcat/plugins
     networks:
       - bot-network
     stop_grace_period: 30s
 
 networks:
   bot-network:
-    name: ${BOT_NETWORK:-napcat-plus-beta-network}
+    name: ${BOT_NETWORK:-napcat-plus-beta-dev-network}
