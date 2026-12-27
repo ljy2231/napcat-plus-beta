@@ -71,7 +71,11 @@ jobs:
           test ! -e /opt/napcat-plus-beta
           test ! -e /etc/napcat-plus-beta-updater
           test ! -e /opt/napcat-plus
-          sudo stat -c '%a %U:%G %n' /opt /usr/local /usr/local/libexec /etc/systemd/system /var/lib /root || true
+          # Hosted runners use a shared writable /opt with a default ACL. Model
+          # the supported root-owned layout on this disposable VM only.
+          sudo chmod 0755 /opt
+          sudo install -d -m 0700 /opt/napcat-plus-beta
+          sudo setfacl -k /opt/napcat-plus-beta
           token=$(openssl rand -hex 24)
           echo "::add-mask::$token"
           mode=auto
