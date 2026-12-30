@@ -95,7 +95,7 @@ for directory in reversed(path.parents):
     directory.mkdir(exist_ok=True, mode=0o755)
     st = directory.lstat()
     if st.st_uid or st.st_mode & 0o022 or not stat.S_ISDIR(st.st_mode):
-        sys.exit('控制台安装路径不安全')
+        sys.exit(f'控制台安装路径不安全：{directory} 必须归 root 所有，组和其他用户不可写。')
 if path.is_symlink() or path.exists() and (not path.is_file() or not path.read_bytes().startswith(b'#!/usr/bin/python3 -I\n# Napcat-Plus Beta host console ')):
     sys.exit('已有同名命令，未覆盖')
 data = zlib.decompress(base64.b64decode(sys.argv[2], validate=True))

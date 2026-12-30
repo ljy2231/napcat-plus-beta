@@ -37,6 +37,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: python3 deploy/sync-updater.py --check
+      - run: python3 deploy/test_console.py
       - run: python3 deploy/test_install.py
       - run: python3 deploy/test_install_mirrors.py
       - run: cd deploy/docker-updater && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover
@@ -79,7 +80,8 @@ jobs:
           test ! -e /opt/napcat-plus
           # Hosted runners use a shared writable /opt with a default ACL. Model
           # the supported root-owned layout on this disposable VM only.
-          sudo chmod 0755 /opt
+          sudo chown root:root /usr/local/bin
+          sudo chmod 0755 /opt /usr/local/bin
           sudo install -d -m 0700 /opt/napcat-plus-beta
           sudo setfacl -k /opt/napcat-plus-beta
           token=$(openssl rand -hex 24)
@@ -98,7 +100,8 @@ jobs:
             test ! -e /etc/napcat-plus-beta-updater
             sudo bash deploy/enable-updates.sh --origin http://127.0.0.1:6100 --apply --accept-official-releases
           fi
-          sudo bash deploy/install.sh --console-only
+          sudo cmp deploy/napcat-plus /usr/local/bin/napcat-plus
+          sudo bash -s -- --console-only < deploy/install.sh
           sudo cmp deploy/napcat-plus /usr/local/bin/napcat-plus
           printf '1\n6\n0\n' | sudo /usr/local/bin/napcat-plus
           if [[ "$MODE" == retrofit ]]; then

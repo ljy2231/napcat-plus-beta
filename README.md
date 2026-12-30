@@ -12,7 +12,7 @@
 curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deploy/install.sh | sudo bash
 ```
 
-脚本会拉取 `ghcr.io/ljy2231/napcat-plus-beta:v0.6.2`、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。默认端口 `6100`，数据保存在 `/opt/napcat-plus-beta` 下的 `qq/`、`config/`、`plugins/`。
+脚本会拉取 `ghcr.io/ljy2231/napcat-plus-beta:v0.6.2`、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。交互安装提示 `请设置端口:(默认6100)`，回车或无终端时默认使用 `6100`；也可以提前设置 `NAPCAT_PLUS_PORT`。默认同时监听 `0.0.0.0:6100` 和 `[::]:6100`，容器内仍为 `6099`。请限制 IPv4 和 IPv6 防火墙的访问来源。数据保存在 `/opt/napcat-plus-beta` 下的 `qq/`、`config/`、`plugins/`。
 
 默认直连官方 GHCR。生成或沿用 Token 后，交互终端会询问「是否使用镜像站拉取（y/N）」；选择 `y` 后检测候选站，列出可用状态和耗时，再输入序号选择，`0` 使用官方直连。通过 `curl | bash` 安装时从 `/dev/tty` 读取选择，不读取管道中的脚本内容；没有交互终端时默认直连。
 
@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deplo
 | --- | --- | --- |
 | `NAPCAT_PLUS_PORT` | `6100` | 宿主端口 |
 | `NAPCAT_PLUS_DIR` | `/opt/napcat-plus-beta` | 安装及数据目录 |
-| `NAPCAT_PLUS_BIND` | `0.0.0.0` | 监听地址，反向代理后可设为 `127.0.0.1` |
+| `NAPCAT_PLUS_BIND` | IPv4 + IPv6 全地址 | 显式设置时仅绑定指定地址；本机反向代理可设 `127.0.0.1` |
 | `NAPCAT_PLUS_IMAGE` | `ghcr.io/ljy2231/napcat-plus-beta:v0.6.2` | 指定容器镜像和版本 |
 | `NAPCAT_PLUS_MIRROR` | 交互询问，无终端时直连 | `direct` 或列表中候选站的完整 URL，用于无人值守安装 |
 | `NAPCAT_PLUS_UPDATER` | `auto` | 自动启用或指定 `off` 跳过 |
@@ -34,13 +34,26 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deplo
 
 Beta 的 Compose 项目名和容器名均为 `napcat-plus-beta`。请勿与正式版共用数据目录或启用正式版宿主更新器。已受管或有启用记录时，安装器会停止，避免覆盖配置。
 
+## 终端控制台
+
+默认目录新装后，在 Docker 宿主机输入 `napcat-plus`（权限不足时用 `sudo napcat-plus`）。菜单仅管理 `napcat-plus-beta`，可查看运行状态、端口、最近日志和网页更新器状态，启动、停止、重启或设置双栈端口。
+
+**已安装的 Beta 无需重装。** 仅补装终端命令（需要 Python 3 和 root），不会重启容器或改动现有端口：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deploy/install.sh | sudo bash -s -- --console-only
+sudo napcat-plus
+```
+
+已启用网页更新器且当前绑定 `0.0.0.0` 的旧版用户，可选 **7**，按回车使用 6100 或输入其他端口，再确认切换双栈。容器会短暂重建，保留原镜像和数据。不会自动扩大仅本机或指定 IP 的监听范围。双栈需宿主及 Docker 支持 IPv6 端口发布；不会修改全局 Docker 网络配置。
+
 ## 网页更新器
 
 **已有 Beta v0.6.1：** 保持原容器运行且健康。仅适用于默认目录的一键安装。先备份重要数据，把下面的 `ORIGIN` 换成浏览器实际使用的协议、主机和端口（不含路径），再在 Docker 宿主机上执行。首次只读预检，不会重建容器：
 
 ```bash
 ORIGIN='http://192.168.1.10:6100'
-sudo curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/v0.6.2/deploy/enable-updates.sh -o /root/enable-napcat-beta-updates.sh &&
+sudo curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deploy/enable-updates.sh -o /root/enable-napcat-beta-updates.sh &&
   sudo bash /root/enable-napcat-beta-updates.sh --origin "$ORIGIN"
 ```
 
