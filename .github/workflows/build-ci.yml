@@ -88,7 +88,9 @@ jobs:
           if [[ "$LIVE" == true && "$MODE" == auto ]]; then image=''; fi
           mode=auto
           if [[ "$MODE" == retrofit ]]; then mode=off; fi
-          sudo env NAPCAT_PLUS_TOKEN="$token" NAPCAT_PLUS_BIND=127.0.0.1 NAPCAT_PLUS_MIRROR=direct \
+          bind=''
+          if [[ "$MODE" == retrofit ]]; then bind=0.0.0.0; fi
+          sudo env NAPCAT_PLUS_TOKEN="$token" NAPCAT_PLUS_BIND="$bind" NAPCAT_PLUS_ORIGIN=http://127.0.0.1:6100 NAPCAT_PLUS_MIRROR=direct \
             NAPCAT_PLUS_UPDATER="$mode" NAPCAT_PLUS_IMAGE="$image" bash deploy/install.sh
           if [[ "$MODE" == retrofit ]]; then
             sudo docker compose -f /opt/napcat-plus-beta/compose.yaml up -d --wait --pull never --wait-timeout 120
@@ -96,6 +98,15 @@ jobs:
             test ! -e /etc/napcat-plus-beta-updater
             sudo bash deploy/enable-updates.sh --origin http://127.0.0.1:6100 --apply --accept-official-releases
           fi
+          sudo bash deploy/install.sh --console-only
+          sudo cmp deploy/napcat-plus /usr/local/bin/napcat-plus
+          printf '1\n6\n0\n' | sudo /usr/local/bin/napcat-plus
+          if [[ "$MODE" == retrofit ]]; then
+            printf '7\n6101\ny\n0\n' | sudo /usr/local/bin/napcat-plus
+            curl --noproxy '*' -fsS 'http://[::1]:6101/webui/' -o /dev/null
+            printf '7\n\ny\n0\n' | sudo /usr/local/bin/napcat-plus
+          fi
+          curl --noproxy '*' -fsS 'http://[::1]:6100/webui/' -o /dev/null
           sudo systemctl is-active napcat-plus-beta-updater.socket
           sudo docker compose -f /opt/napcat-plus-beta/compose.yaml config --quiet
           sudo docker inspect napcat-plus-beta --format '{{json .Mounts}}' | python3 -c 'import json,sys; m=json.load(sys.stdin); assert len(m)==4 and all("docker.sock" not in v["Source"] for v in m); assert any(v["Source"]=="/run/napcat-plus-beta-updater" and not v["RW"] for v in m)'

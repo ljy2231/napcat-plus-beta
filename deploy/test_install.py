@@ -126,7 +126,7 @@ class InstallerTests(unittest.TestCase):
             master, slave = pty.openpty()
             terminal_output = bytearray()
             feed_errors = []
-            prompts = ("是否使用镜像站拉取（y/N）: ", "请选择镜像站序号（默认 0）: ")
+            prompts = ("请设置端口:(默认6100) ", "是否使用镜像站拉取（y/N）: ", "请选择镜像站序号（默认 0）: ")
             def configure_terminal():
                 os.setsid()
                 fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
@@ -179,6 +179,9 @@ class InstallerTests(unittest.TestCase):
         source = source.replace('(( EUID != 0 ))', 'false').replace('/run/systemd/system', str(self.bin))
         source = source.replace('/etc/napcat-plus-beta-updater', str(self.root / 'managed'))
         source = source.replace('/var/lib/napcat-plus-beta-updater', str(self.root / 'state'))
+        # The installer fixture must never install a command on the test machine.
+        source = source.replace('if install_console; then', 'if false; then')
+        source = source.replace('/usr/local/bin/napcat-plus', str(self.root / 'test-cli'))
         script.write_text(source)
         return script
 
@@ -346,8 +349,25 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("PIPE_REMAINDER_EXECUTED", result.stdout)
         self.assertFalse(any(call[0] == "python3" for call in calls))
 
+    def test_custom_dual_port_from_controlling_terminal(self):
+        result, _, path = self.run_installer(SCRIPTS[0], pipe_script=True, tty_answers=('06101', 'n'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('PIPE_REMAINDER_EXECUTED', result.stdout)
+        compose = (path / 'compose.yaml').read_text()
+        for host in ('0.0.0.0', '[::]'):
+            self.assertIn(f'"{host}:6101:6099"', compose)
+        self.assertIn('http://192.0.2.10:6101/webui/', result.stdout)
+
+    def test_explicit_single_ipv6_bind(self):
+        result, _, path = self.run_installer(SCRIPTS[0], options={'NAPCAT_PLUS_BIND': '2001:db8::7'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('http://[2001:db8::7]:6100/webui/', result.stdout)
+        compose = (path / 'compose.yaml').read_text()
+        self.assertNotIn('0.0.0.0:', compose)
+        self.assertIn('"[2001:db8::7]:6100:6099"', compose)
+
     def test_piped_installer_uses_controlling_tty_for_mirror_selection(self):
-        result, calls, _ = self.run_installer(SCRIPTS[0], pipe_script=True, tty_answers=("y", "4"))
+        result, calls, _ = self.run_installer(SCRIPTS[0], pipe_script=True, tty_answers=("", "y", "4"))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("PIPE_REMAINDER_EXECUTED", result.stdout)
         pulls = [call for call in calls if call[0] == "python3" and "pull" in call]
@@ -356,7 +376,7 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(any(call[:2] == ["docker", "pull"] for call in calls))
 
     def test_terminal_default_declines_without_calling_helper(self):
-        result, calls, _ = self.run_installer(SCRIPTS[0], tty_answers=("",))
+        result, calls, _ = self.run_installer(SCRIPTS[0], tty_answers=("", ""))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any(call[0] == "python3" for call in calls))
         self.assertIn(["docker", "pull", "ghcr.io/ljy2231/napcat-plus-beta:v0.6.2"], calls)

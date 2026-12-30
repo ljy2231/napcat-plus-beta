@@ -171,11 +171,16 @@ def build(resolved, project, service_name, data_root, origin, target_image, curr
     healthcheck = service.get('healthcheck')
     validate_healthcheck(healthcheck)
     ports = service.get('ports', [])
-    if (not isinstance(ports, list) or len(ports) != 1 or not isinstance(ports[0], dict)
-            or ports[0].get('target') != 6099 or ports[0].get('protocol', 'tcp') != 'tcp'):
+    if (not isinstance(ports, list) or len(ports) not in (1, 2) or any(
+            not isinstance(port, dict) or port.get('target') != 6099 or port.get('protocol', 'tcp') != 'tcp'
+            for port in ports)):
+        raise PrepareError('端口格式不受支持')
+    normalized_ports = [port_string(port) for port in ports]
+    if len(ports) == 2 and (ports[0]['published'] != ports[1]['published'] or
+                            {port.get('host_ip') for port in ports} != {'0.0.0.0', '::'}):
         raise PrepareError('端口格式不受支持')
     out = {'image': current_image, 'restart': service.get('restart', 'unless-stopped'),
-           'environment': clean_env, 'ports': [port_string(port) for port in ports],
+           'environment': clean_env, 'ports': normalized_ports,
            'volumes': volume_list + [f'{SOCKET_DIR}:{SOCKET_TARGET}:ro'], 'healthcheck': healthcheck}
     if out['restart'] not in ('no', 'always', 'on-failure', 'unless-stopped'):
         raise PrepareError('restart 策略不受支持')

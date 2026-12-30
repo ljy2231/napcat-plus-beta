@@ -81,6 +81,18 @@ class BuildTests(unittest.TestCase):
         self.assertNotIn('secret-token', preview)
         self.assertNotIn('also-secret', preview)
 
+    def test_dual_stack_preserves_only_matching_wildcard_pair(self):
+        value = resolved()
+        ports = value['services']['napcat']['ports']
+        ports.append(dict(ports[0], host_ip='::'))
+        self.assertEqual(build(value)[0]['services']['napcat']['ports'],
+                         ['0.0.0.0:6100:6099/tcp', '[::]:6100:6099/tcp'])
+        for change in ({'published': '6101'}, {'target': 6101}, {'host_ip': '0.0.0.0'}, {'host_ip': '::1'}):
+            ports[1] = dict(ports[0], host_ip='::')
+            ports[1].update(change)
+            with self.assertRaises(p.PrepareError):
+                build(value)
+
     def test_rejects_unknown_or_semantic_options(self):
         changes = [
             lambda v: v.update({'volumes': {'hidden': {}}}),

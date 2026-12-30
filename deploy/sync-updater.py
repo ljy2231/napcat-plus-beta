@@ -17,21 +17,23 @@ def main():
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
     bundle = {name: (ROOT / 'docker-updater' / name).read_text(encoding='utf8') for name in FILES}
-    for script in ('enable-updates.sh', 'install.sh'):
+    for script, var, data, start, end in (
+        ('enable-updates.sh', 'BETA_HOST_FILES', json.dumps(bundle, ensure_ascii=False).encode(), START, END),
+        ('install.sh', 'BETA_SETUP', None, START, END),
+        ('install.sh', 'BETA_CONSOLE', (ROOT / 'napcat-plus').read_bytes(), '# BEGIN BETA CONSOLE\n', '# END BETA CONSOLE\n'),
+    ):
         path = ROOT / script
-        prefix, rest = path.read_text(encoding='utf8').split(START)
-        block, suffix = rest.split(END)
-        if script == 'enable-updates.sh':
-            var, data = 'BETA_HOST_FILES', json.dumps(bundle, ensure_ascii=False).encode()
-        else:
-            var, data = 'BETA_SETUP', (ROOT / 'enable-updates.sh').read_bytes()
+        prefix, rest = path.read_text(encoding='utf8').split(start)
+        block, suffix = rest.split(end)
+        if data is None:
+            data = (ROOT / 'enable-updates.sh').read_bytes()
         if args.check:
             # Compare decoded content, not the compressor version on the build machine.
             if not block.startswith(var + "='") or not block.endswith("'\n") or zlib.decompress(base64.b64decode(block[len(var)+2:-2], validate=True)) != data:
                 raise SystemExit(f'{script} is stale; run python3 deploy/sync-updater.py')
         else:
             payload = base64.b64encode(zlib.compress(data, 9)).decode('ascii')
-            path.write_text(prefix + START + f"{var}='{payload}'\n" + END + suffix, encoding='utf8')
+            path.write_text(prefix + start + f"{var}='{payload}'\n" + end + suffix, encoding='utf8')
 
 
 if __name__ == '__main__':
