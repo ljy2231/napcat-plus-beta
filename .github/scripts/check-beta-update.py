@@ -38,7 +38,7 @@ preview = api('Console/docker-update/preview')
 assert preview['version'] == expected
 print('WebUI:', current, 'Beta release:', preview['version'], 'verified digest:', preview['digest'])
 if os.environ['MODE'] == 'retrofit':
-    assert current == '0.6.1'
+    assert current == '0.6.2'
     result = api('Console/docker-update/update', {'source': 'ghcr', 'expectedVersion': expected,
                                                   'expectedDigest': preview['digest']})
     assert result['accepted'] is True
@@ -63,3 +63,12 @@ else:
     assert current == expected
 assert api('Console/update/check')['currentVersion'] == expected
 print('Verified live Beta WebUI and updater:', expected)
+
+# Preview a draft without persisting the opt-in or logging the runner's address.
+config = api('Console/status-display')
+draft = {**config, 'showPublicIp': True, 'maskPublicIp': True}
+text = api('Console/status-display/preview', draft)['text']
+line = next(line for line in text.splitlines() if line.startswith('IP 地址 '))
+assert ('***.*** (' in line or ':*:*:*:*:* (' in line) and line.endswith(')'), 'IP or country unavailable in live preview'
+assert api('Console/status-display') == config
+print('Verified masked IP and country in live preview without changing settings.')

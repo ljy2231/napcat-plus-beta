@@ -8,7 +8,7 @@ on:
     inputs:
       verify_release:
         type: boolean
-        description: Install the published Beta and test upgrading from v0.6.1
+        description: Install the published Beta and test upgrading from v0.6.2
         default: false
 
 permissions:
@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      NAPCAT_VERSION: 4.18.42+napcat-plus.0.6.2
+      NAPCAT_VERSION: 4.18.42+napcat-plus.0.6.3
     steps:
       - uses: actions/checkout@v5
         with:
@@ -86,7 +86,7 @@ jobs:
           sudo setfacl -k /opt/napcat-plus-beta
           token=$(openssl rand -hex 24)
           echo "::add-mask::$token"
-          image=ghcr.io/ljy2231/napcat-plus-beta:v0.6.1
+          image=ghcr.io/ljy2231/napcat-plus-beta:v0.6.2
           if [[ "$LIVE" == true && "$MODE" == auto ]]; then image=''; fi
           mode=auto
           if [[ "$MODE" == retrofit ]]; then mode=off; fi

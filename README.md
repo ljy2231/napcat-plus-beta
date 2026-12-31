@@ -12,7 +12,7 @@
 curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deploy/install.sh | sudo bash
 ```
 
-脚本会拉取 `ghcr.io/ljy2231/napcat-plus-beta:v0.6.2`、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。交互安装提示 `请设置端口:(默认6100)`，回车或无终端时默认使用 `6100`；也可以提前设置 `NAPCAT_PLUS_PORT`。默认同时监听 `0.0.0.0:6100` 和 `[::]:6100`，容器内仍为 `6099`。请限制 IPv4 和 IPv6 防火墙的访问来源。数据保存在 `/opt/napcat-plus-beta` 下的 `qq/`、`config/`、`plugins/`。
+脚本会拉取 `ghcr.io/ljy2231/napcat-plus-beta:v0.6.3`、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。交互安装提示 `请设置端口:(默认6100)`，回车或无终端时默认使用 `6100`；也可以提前设置 `NAPCAT_PLUS_PORT`。默认同时监听 `0.0.0.0:6100` 和 `[::]:6100`，容器内仍为 `6099`。请限制 IPv4 和 IPv6 防火墙的访问来源。数据保存在 `/opt/napcat-plus-beta` 下的 `qq/`、`config/`、`plugins/`。
 
 默认直连官方 GHCR。生成或沿用 Token 后，交互终端会询问「是否使用镜像站拉取（y/N）」；选择 `y` 后检测候选站，列出可用状态和耗时，再输入序号选择，`0` 使用官方直连。通过 `curl | bash` 安装时从 `/dev/tty` 读取选择，不读取管道中的脚本内容；没有交互终端时默认直连。
 
@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/main/deplo
 | `NAPCAT_PLUS_PORT` | `6100` | 宿主端口 |
 | `NAPCAT_PLUS_DIR` | `/opt/napcat-plus-beta` | 安装及数据目录 |
 | `NAPCAT_PLUS_BIND` | IPv4 + IPv6 全地址 | 显式设置时仅绑定指定地址；本机反向代理可设 `127.0.0.1` |
-| `NAPCAT_PLUS_IMAGE` | `ghcr.io/ljy2231/napcat-plus-beta:v0.6.2` | 指定容器镜像和版本 |
+| `NAPCAT_PLUS_IMAGE` | `ghcr.io/ljy2231/napcat-plus-beta:v0.6.3` | 指定容器镜像和版本 |
 | `NAPCAT_PLUS_MIRROR` | 交互询问，无终端时直连 | `direct` 或列表中候选站的完整 URL，用于无人值守安装 |
 | `NAPCAT_PLUS_UPDATER` | `auto` | 自动启用或指定 `off` 跳过 |
 | `NAPCAT_PLUS_ORIGIN` | 本机 IP 和宿主端口组成的 HTTP 地址 | 必须匹配浏览器来源，不含 `/webui/` 等路径 |
@@ -119,7 +119,7 @@ QQ 侧状态显示默认开启，QQ 登录后在任意群聊或私聊发送 `#na
 
 - 可自定义唤醒词、回复标题，以及 CPU 型号/逻辑核心数、内存占用/总量、数据所在文件系统的硬盘占用/总容量、网络上下行速率、公网 IP 等展示项。
 - 唤醒词按完整纯文本匹配（忽略首尾空格），不匹配普通消息中的关键词；有防刷限制。
-- 公网 IP 默认不查询、不展示。开启后通过外部 HTTPS 服务获取服务器出口 IP，默认隐藏 IPv4 后两段或 IPv6 后半部分；关闭掩码会向所有触发者公开完整 IP。
+- 公网 IP 默认不查询、不展示。开启后通过 IPIP 的 HTTPS 接口查询服务器出口 IP 和国家，失败时尝试 IP.SB。仅显示国家，不展示省市和运营商，例如 `IP 地址 123.45.***.*** (中国)`。成功结果缓存 5 分钟，默认隐藏 IPv4 后两段或 IPv6 后半部分；关闭掩码会向所有触发者公开完整 IP。
 - 「获取实时预览」使用当前未保存表单，不保存配置、不发送 QQ 消息。保存配置立即生效。
 - Docker 内统计受容器可见资源和文件系统影响，不保证等于宿主机总资源；网络速率不是带宽上限。磁盘容量不是所有物理硬盘之和。
 
