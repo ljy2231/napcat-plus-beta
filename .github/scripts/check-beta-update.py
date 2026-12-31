@@ -62,6 +62,12 @@ if os.environ['MODE'] == 'retrofit':
 else:
     assert current == expected
 assert api('Console/update/check')['currentVersion'] == expected
+# The 0.6.4 backend exposes the current Docker proxy mode to the new update
+# dialog and validates optional expectedProxyMode on submit. Read-only check.
+time.sleep(6)
+updated_preview = api('Console/docker-update/preview')
+assert updated_preview['version'] == expected
+assert updated_preview.get('proxyMode') in ('direct', 'builtin', 'custom'), 'proxy mode missing from preview'
 print('Verified live Beta WebUI and updater:', expected)
 
 # Preview a draft without persisting the opt-in or logging the runner's address.

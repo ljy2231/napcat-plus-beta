@@ -17,6 +17,7 @@ import urllib.request
 if os.getenv('GITHUB_ACTIONS') != 'true' or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted':
     raise SystemExit('Run only through the disposable beta-reset job')
 target = os.environ['TARGET_VERSION']
+mirror_choice = os.environ.get('RESET_MIRROR', '')
 root = Path('/opt/napcat-plus-beta')
 origin = 'http://127.0.0.1:6100'
 
@@ -53,7 +54,7 @@ def feed_terminal():
     global stage, port_answered
     deadline = time.monotonic() + 900
     try:
-        while stage < 3 and time.monotonic() < deadline:
+        while stage < 4 and time.monotonic() < deadline:
             ready, _, _ = select.select([master], [], [], 0.2)
             if ready:
                 chunk = os.read(master, 65536)
@@ -72,9 +73,21 @@ def feed_terminal():
                     os.write(master, b'y\n')
                     stage = 2
                 elif stage == 2 and '是否使用镜像站拉取（y/N）:' in text:
-                    os.write(master, b'\n')
-                    stage = 3
-        if stage != 3:
+                    if mirror_choice:
+                        os.write(master, b'y\n')
+                        stage = 3
+                    else:
+                        os.write(master, b'\n')
+                        stage = 4
+                elif stage == 3:
+                    if '请选择镜像站序号（默认 0）:' in text:
+                        os.write(master, b'1\n')
+                        stage = 4
+                    elif '输入 0 使用官方直连' in text:
+                        feed_errors.append('mirror probe failed')
+                        os.write(master, b'0\n')
+                        stage = 4
+        if stage != 4:
             feed_errors.append(f'expected reset prompts, stopped at stage {stage}')
     except OSError as error:
         feed_errors.append(str(error))
@@ -109,6 +122,8 @@ if feed_errors:
     fail('Installer prompt verification failed: ' + '; '.join(feed_errors))
 if process.returncode != 0:
     fail(f'Installer reset failed with exit code {process.returncode}')
+if mirror_choice and '使用镜像站：' not in combined:
+    fail('Mirror path was not exercised during reset')
 
 new_token = None
 for line in combined.splitlines():

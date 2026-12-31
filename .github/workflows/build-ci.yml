@@ -18,6 +18,10 @@ on:
         type: string
         description: Old Beta tag installed before reset verification
         default: v0.6.2
+      reset_mirror:
+        type: string
+        description: Mirror option for reset verification (empty=direct, builtin=select hub.002230.xyz)
+        default: ''
 
 permissions:
   contents: read
@@ -99,9 +103,10 @@ jobs:
         env:
           OLD_TAG: ${{ inputs.reset_old }}
           TARGET_VERSION: ${{ inputs.reset_target }}
+          RESET_MIRROR: ${{ inputs.reset_mirror }}
         run: |
           set -euo pipefail
-          sudo env OLD_TOKEN="$WEBUI_TOKEN" TARGET_VERSION="$TARGET_VERSION" OLD_TAG="$OLD_TAG" \
+          sudo env OLD_TOKEN="$WEBUI_TOKEN" TARGET_VERSION="$TARGET_VERSION" OLD_TAG="$OLD_TAG" RESET_MIRROR="$RESET_MIRROR" \
             GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 .github/scripts/check-beta-reset.py
 
   beta-host:
