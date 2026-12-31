@@ -4,9 +4,10 @@ import { EventEmitter } from 'node:events';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Exercise the real credential middleware without importing the live WebUI singleton.
-vi.mock('@/napcat-webui-backend/index', () => ({ getInitialWebUiToken: () => 'updater-test-token' }));
+vi.mock('@/napcat-webui-backend/index', () => ({ webUiPathWrapper: { configPath: '/unused' }, getInitialWebUiToken: () => 'updater-test-token' }));
 import { auth } from '../napcat-webui-backend/src/middleware/auth';
 import { AuthHelper } from '../napcat-webui-backend/src/helper/SignToken';
+import { ProxyConfigStore } from '../napcat-common/src/proxy';
 import { DockerUpdaterRouter } from '../napcat-webui-backend/src/router/DockerUpdater';
 
 const ORIGINAL_ENV = { ...process.env };
@@ -131,6 +132,14 @@ describe('Docker updater privileged API', () => {
     expect(socketRequest).not.toHaveBeenCalled();
   });
 
+  it('blocks changed modes and invalid proxy hints before the host request', async () => {
+    vi.spyOn(ProxyConfigStore.prototype, 'load').mockReturnValue({ github: { mode: 'direct', url: '' }, docker: { mode: 'builtin', url: '' } });
+    for (const mode of ['direct', 'custom', 'invalid', ['builtin'], null]) {
+      expect(await post('/update', undefined, JSON.stringify({ ...EXPECTATION, expectedProxyMode: mode }))).toMatchObject({ code: -1 });
+    }
+    expect(socketRequest).not.toHaveBeenCalled();
+  });
+
   it('forwards only the official source and preview expectations as length-delimited JSON', async () => {
     const payloads: unknown[] = [];
     socketRequest.mockImplementation(((options: { method: string }, callback: (res: EventEmitter) => void) => {
@@ -150,7 +159,9 @@ describe('Docker updater privileged API', () => {
       return request;
     }) as unknown as typeof http.request);
     expect(await post('/update', headers({ 'Content-Type': 'application/json' }), JSON.stringify(EXPECTATION))).toMatchObject({ code: 0, data: { phase: 'updating' } });
-    expect(payloads).toEqual([JSON.stringify(EXPECTATION)]);
+    vi.spyOn(ProxyConfigStore.prototype, 'load').mockReturnValue({ github: { mode: 'direct', url: '' }, docker: { mode: 'builtin', url: '' } });
+    expect(await post('/update', undefined, JSON.stringify({ ...EXPECTATION, expectedProxyMode: 'builtin' }))).toMatchObject({ code: 0 });
+    expect(payloads).toEqual([JSON.stringify(EXPECTATION), JSON.stringify(EXPECTATION)]);
     for (const [index, call] of socketRequest.mock.calls.entries()) {
       const options = call[0] as { socketPath: string; method: string; path: string; headers: Record<string, string> };
       expect(options).toMatchObject({ socketPath: '/run/napcat-docker-updater/updater.sock', method: 'POST', path: '/update', headers: { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(payloads[index] as string)) } });

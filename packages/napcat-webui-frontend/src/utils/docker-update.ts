@@ -1,8 +1,20 @@
+import type { ProxyMode } from '@/types/console';
+
 /** The updater only pulls from the official GHCR repository. */
 export const DOCKER_UPDATE_SOURCE = 'ghcr';
 export interface DockerUpdatePreview {
   version: string;
   digest: string;
+  proxyMode?: ProxyMode;
+}
+
+export function isProxyMode (mode: unknown): mode is ProxyMode {
+  return mode === 'builtin' || mode === 'custom' || mode === 'direct';
+}
+
+export function dockerUpdateQuestion (mode: ProxyMode, version: string): string {
+  const method = { builtin: '内置代理', custom: '自定义代理', direct: '直连' }[mode];
+  return `确定使用${method}进行更新到 V${version} 吗？`;
 }
 
 /** Reject incomplete or malformed previews: confirmation must bind to an exact artifact. */
@@ -12,7 +24,23 @@ export function parseDockerUpdatePreview (input: unknown): DockerUpdatePreview |
   if (typeof value.version !== 'string' || value.version.length > 128 ||
       !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(value.version)) return undefined;
   if (typeof value.digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(value.digest)) return undefined;
-  return { version: value.version, digest: value.digest };
+  if (value.proxyMode !== undefined && !isProxyMode(value.proxyMode)) return undefined;
+  return { version: value.version, digest: value.digest, proxyMode: value.proxyMode };
+}
+
+/** Compare validated preview tags with the running release, ignoring build metadata. */
+export function isNewerDockerVersion (version: string, running: unknown): boolean {
+  const current = typeof running === 'string' && running.length <= 256 &&
+    /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i.exec(running);
+  if (!current) throw new Error('无法确定当前运行版本');
+  const next = version.split('.');
+  for (let i = 0; i < 3; i++) {
+    const left = next[i]!;
+    const right = current[i + 1]!;
+    if (left.length !== right.length) return left.length > right.length;
+    if (left !== right) return left > right;
+  }
+  return false;
 }
 
 /** Prefer the server's message for HTTP errors, then the actual transport error. */
@@ -55,7 +83,7 @@ export function dockerUpdateBusy (phase: DockerUpdatePhase): boolean {
 }
 
 export function dockerUpdatePhaseLabel (phase: DockerUpdatePhase): string {
-  return ({ disabled: '更新器未启用', idle: '更新器空闲', pulling: '正在拉取镜像', applying: '正在替换容器', rolling_back: '更新失败，正在回滚', succeeded: '镜像更新完成', failed: '更新失败，已尝试恢复', blocked: '更新受阻，需要管理员处理', rate_limited: '操作过于频繁，请等待后重试' })[phase];
+  return ({ disabled: '更新器未启用', idle: '', pulling: '正在拉取镜像', applying: '正在替换容器', rolling_back: '更新失败，正在回滚', succeeded: '镜像更新完成', failed: '更新失败，已尝试恢复', blocked: '更新受阻，需要管理员处理', rate_limited: '操作过于频繁，请等待后重试' })[phase];
 }
 
 export function canStartDockerUpdate (status: DockerUpdateStatus | undefined, pending: boolean, uncertain: boolean): boolean {

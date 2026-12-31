@@ -1,11 +1,22 @@
 import { Router } from 'express';
 import http from 'node:http';
+import { webUiPathWrapper } from '../../index';
+import { ProxyConfigStore } from '@/napcat-common/src/proxy';
 import { sendError, sendSuccess } from '../utils/response';
 
 // This path is deliberately not request-controlled. Only mount the restricted updater
 // socket directory, never /var/run/docker.sock, into the application container.
 const SOCKET = '/run/napcat-docker-updater/updater.sock';
 const enabled = () => process.env['NAPCAT_DOCKER_UPDATER'] === '1';
+
+function currentDockerProxy () {
+  if (!webUiPathWrapper?.configPath) throw new Error('配置目录尚未就绪');
+  return new ProxyConfigStore(webUiPathWrapper.configPath).load().docker;
+}
+
+class HostError extends Error {
+  constructor (readonly status: number) { super('host rejected request'); }
+}
 
 type UpdateSource = 'ghcr';
 type UpdateExpectation = { source: UpdateSource; expectedVersion: string; expectedDigest: string; };
@@ -30,6 +41,11 @@ function callHost (action: HostAction, expectation?: UpdateExpectation): Promise
     const req = http.request({ socketPath: SOCKET, method, path: `/${action}`,
       headers: payload === undefined ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload).toString() },
       timeout: action === 'preview' ? 45_000 : 3000 }, res => {
+      if (res.statusCode !== (method === 'GET' ? 200 : 202)) {
+        reject(new HostError(res.statusCode ?? 0));
+        res.destroy();
+        return;
+      }
       let body = '';
       let bytes = 0;
       res.setEncoding('utf8');
@@ -46,7 +62,7 @@ function callHost (action: HostAction, expectation?: UpdateExpectation): Promise
       res.on('end', () => {
         try {
           const data: unknown = JSON.parse(body);
-          if (res.statusCode !== (method === 'GET' ? 200 : 202) || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error('host rejected request');
+          if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('host rejected request');
           resolve(data as Record<string, unknown>);
         } catch { reject(new Error('invalid host response')); }
       });
@@ -74,8 +90,14 @@ router.get('/preview', async (_req, res) => {
     const result = await callHost('preview');
     // Do not expose arbitrary host-provided fields (in particular URLs or paths).
     if (!isVersion(result['version']) || !isDigest(result['digest'])) return sendError(res, '宿主更新预检结果无效');
-    return sendSuccess(res, { version: result['version'], digest: result['digest'] });
-  } catch { return sendError(res, '宿主更新预检不可用'); }
+    const proxyMode = currentDockerProxy().mode;
+    if (result['proxyMode'] !== undefined && result['proxyMode'] !== proxyMode) return sendError(res, 'Docker 代理已变化，请重新预检');
+    return sendSuccess(res, { version: result['version'], digest: result['digest'], proxyMode });
+  } catch (error) {
+    if (error instanceof HostError && error.status === 429) return sendError(res, '预检过于频繁，请等待 5 秒后再试');
+    if (error instanceof HostError && error.status === 503) return sendError(res, '无法获取版本或镜像摘要，请检查 GitHub 代理和 GHCR 连接');
+    return sendError(res, '宿主更新预检不可用');
+  }
 });
 router.post('/update', async (req, res) => {
   // Require same-origin browser POSTs even though global CORS reflects arbitrary origins.
@@ -99,9 +121,19 @@ router.post('/update', async (req, res) => {
   if (!req.is('application/json') || !body || typeof body !== 'object' || Array.isArray(body)) return sendError(res, '更新请求参数无效');
   const values = body as Record<string, unknown>;
   const keys = Object.keys(values);
-  if (keys.length !== 3 || !['source', 'expectedVersion', 'expectedDigest'].every(key => Object.prototype.hasOwnProperty.call(values, key)) ||
+  const hasMode = Object.prototype.hasOwnProperty.call(values, 'expectedProxyMode');
+  if (keys.length !== (hasMode ? 4 : 3) || !['source', 'expectedVersion', 'expectedDigest'].every(key => Object.prototype.hasOwnProperty.call(values, key)) ||
       values['source'] !== 'ghcr' || !isVersion(values['expectedVersion']) || !isDigest(values['expectedDigest'])) {
     return sendError(res, '更新请求参数无效');
+  }
+  // Existing hosts accept exactly three fields. The web-only assertion never
+  // overrides the host's saved proxy settings and is not forwarded as a URL.
+  if (hasMode) {
+    const mode = values['expectedProxyMode'];
+    if (mode !== 'direct' && mode !== 'builtin' && mode !== 'custom') return sendError(res, '更新请求参数无效');
+    try {
+      if (currentDockerProxy().mode !== mode) return sendError(res, 'Docker 代理已变化，请重新预检');
+    } catch { return sendError(res, '无法读取 Docker 代理设置'); }
   }
   // These are only expected values from preview, not authorization or a target
   // supplied by the client. The host resolves and validates everything again.

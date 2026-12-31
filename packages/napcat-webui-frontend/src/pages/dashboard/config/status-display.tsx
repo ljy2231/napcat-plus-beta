@@ -79,7 +79,7 @@ export default function StatusDisplaySettings () {
     </div>
     <div className='grid grid-cols-1 md:grid-cols-2 gap-5'>
       <Input label='唤醒词' labelPlacement='outside' variant='bordered' value={draft.trigger} maxLength={64} onValueChange={(trigger) => update({ trigger })} isDisabled={saving} description='默认 #napcat。仅完整文本匹配，忽略首尾空格，不匹配包含该词的普通消息。' />
-      <Input label='回复标题' labelPlacement='outside' variant='bordered' value={draft.title} maxLength={100} onValueChange={(title) => update({ title })} isDisabled={saving} description='默认 Napcat-Plus，可自定义为机器人或服务器名称。' />
+      <Input label='回复标题' labelPlacement='outside' variant='bordered' value={draft.title} maxLength={100} onValueChange={(title) => update({ title })} isDisabled={saving} description='默认显示 Napcat-Plus-Beta 和当前版本号，升级后自动更新；也可自定义标题。' />
     </div>
     <section className='flex flex-col gap-3' aria-label='状态展示项'>
       <div className='flex items-center justify-between gap-3'><h3 className='text-sm font-semibold'>自定义展示项</h3><Button type='button' size='sm' variant='flat' isDisabled={saving} onPress={() => update(Object.fromEntries(displayOptions.map(({ key }) => [key, true])) as Partial<StatusDisplayConfig>)}>全部显示</Button></div>

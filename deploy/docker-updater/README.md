@@ -1,6 +1,6 @@
-# NapCat Plus Beta 0.6.2 Docker 网页在线更新
+# NapCat Plus Beta 0.6.4 Docker 网页在线更新
 
-支持 Linux amd64、rootful Docker、Docker Compose 插件 ≥ 2.20.0（支持 include） 和 systemd 的官方一键安装。首次由安装脚本在容器健康后调用宿主组件，启用会短暂停机重建一次，已启用无需重复执行；以后可在“关于与版本”的 Docker 更新面板中确认更新。仅更新整个应用镜像，服务会短暂重启。
+支持 Linux amd64、rootful Docker、Docker Compose 插件 ≥ 2.20.0（支持 include） 和 systemd 的官方一键安装。首次由安装脚本在容器健康后调用宿主组件，启用会短暂停机重建一次，已启用无需重复执行；以后可在“关于与版本 → Napcat-Plus Beta 版本检查”点击「更新」并在弹窗中确认。仅更新整个应用镜像，服务会短暂重启。
 
 Beta 0.6.1 仅包含网页入口，没有安装宿主更新服务。因此仅拉取新镜像无法给旧容器补上宿主权限，需要下面的一次性配置。网页容器始终不挂载宿主 Docker socket。
 
@@ -10,7 +10,7 @@ Beta 0.6.1 仅包含网页入口，没有安装宿主更新服务。因此仅拉
 
 ```bash
 curl -fSLo /root/enable-napcat-beta-updates.sh \
-  https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/v0.6.2/deploy/enable-updates.sh
+  https://raw.githubusercontent.com/ljy2231/napcat-plus-beta/v0.6.4/deploy/enable-updates.sh
 
 # 只读预检：不会停止、重建容器或写入配置
 sudo bash /root/enable-napcat-beta-updates.sh --origin http://192.168.1.10:6100
@@ -41,14 +41,15 @@ sudo bash /root/enable-napcat-beta-updates.sh \
 
 ## 网页使用
 
-在“关于与版本”打开 Docker 更新面板：
+在“关于与版本 → Napcat-Plus Beta 版本检查”点击「更新」：
 
-- 点击“更新 Docker”，宿主查询最新正式 Release 和官方镜像摘要。
-- 确认弹窗中的版本和完整 SHA-256 摘要。
+- 点击后先由宿主查询最新正式 Release 和官方镜像摘要，并核对当前运行版本与 Docker 代理设置；不会仅凭页面版本检查结果提交更新。
+- 弹出浮层确认，例如「确定使用内置代理进行更新到 V0.6.4 吗？」。弹窗使用当前 Docker 代理设置（直连、内置代理或自定义代理），并在确认时再次核对代理模式和自定义地址是否变化。
 - 确认后宿主重新独立解析并比较版本与摘要；若发布内容已变化，拒绝本次请求，重新预检即可。
 - 更新期间浏览器可能断连。稍后重新连接并刷新状态；“已受理”不代表“已完成”。
+- 如安装器完成受管重置，安装器会保留更新器策略与基线，在清空数据后自动通过同一宿主更新器升级到安装目标版本。
 
-最新版本无需重建。发现版本或拉取失败会保留当前容器并给出可重试状态；请求有 60 秒限频，到期后可再次刷新。运行镜像漂移、事务未完成、回滚失败或提交结果不确定会进入 `blocked`，需要管理员核对。
+已是最新版本时点击「更新」只提示已是最新，不重建容器。发现版本或拉取失败会保留当前容器并给出可重试状态；请求有 60 秒限频，到期后可再次刷新。运行镜像漂移、事务未完成、回滚失败或提交结果不确定会进入 `blocked`，需要管理员核对。
 
 ## 信任与权限
 
@@ -76,6 +77,7 @@ sudo bash /root/enable-napcat-beta-updates.sh \
 - **官方 GHCR token/manifest 元数据仍通过固定 HTTPS 直连获取和独立校验**。代理不可决定信任摘要；如果无法直连官方元数据，更新会失败而不会信任代理声称的摘要。不会把宿主 Docker/GitHub 私有凭据发给代理。
 - Docker 代理不走 daemon 的 `insecure-registries`，不修改全局 Docker 配置。宿主受限下载清单、config 和层，校验官方摘要链、每层原始摘要和 config 中的未压缩 diff ID；生成本地 Docker archive 后 `docker load`，从不在宿主解包层路径。
 - 导入镜像的身份必须匹配已验证 config digest（经典 Docker）或已验证 manifest digest 及 Descriptor（containerd 镜像存储），产品版本必须匹配正式 Release。使用固定格式 `napcat-plus-beta-updater-verified:<官方manifest的64位摘要>` 本地 tag 持久部署，后续 Compose 始终 `--pull never`；运行 image ID 仍与该 tag 核对，漂移失败关闭。回滚仍从更新前的本地备份 tag 恢复。根 policy 初始化绑定格式不放宽为任意 tag。
+- 镜像层下载有界并支持超时重试：单层连接失败、读取超时或摘要不匹配时丢弃已下载部分，从该层开头重新下载，最多 3 次；单层超时 900 秒，整次导入最长 3600 秒。重试仍要求完整 SHA-256 与 config diff ID 一致，不降低摘要校验。
 - 支持 Linux amd64 OCI/Docker v2 manifest（index 必须恰有一个 linux/amd64 子镜像），只支持普通 tar/gzip 层，不支持 foreign layer、zstd、私有认证或 HTTP 重定向。代理不支持这些行为时明确失败。元数据限制 1MiB、单层压缩限制 4GiB、下载合计 8GiB、解压总量 12GiB；需要宿主状态目录足够空间。
 
 ## 固定布局与协议
@@ -98,8 +100,8 @@ sudo bash /root/enable-napcat-beta-updates.sh \
 WebUI API 使用现有 Bearer 鉴权、拒绝 query 凭据；POST 还要求精确 Origin：
 
 - `GET /api/Console/docker-update/status`
-- `GET /api/Console/docker-update/preview` → `{version, digest}`
-- `POST /api/Console/docker-update/update` → `{source: "ghcr", expectedVersion, expectedDigest}`
+- `GET /api/Console/docker-update/preview` → `{version, digest, proxyMode}`（`proxyMode` 由 WebUI 读取当前 Docker 代理设置）
+- `POST /api/Console/docker-update/update` → `{source: "ghcr", expectedVersion, expectedDigest}`；新版 WebUI 额外发送可选 `expectedProxyMode`，仅用于核对代理未变化，不会转发给宿主。宿主仍只接收前三个字段。
 
 宿主 socket 对应 `/status`、`/preview` 和 `/update`。预检字段只是期望值，宿主重新核验；路径、命令、URL 和镜像仓库不能由请求指定。旧版空 POST 仅为引导兼容，默认官方 GHCR，不具备新界面的版本/摘要确认。
 

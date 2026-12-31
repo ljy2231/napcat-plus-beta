@@ -133,6 +133,46 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(conn.request.call_args.args, ('GET', '/v2/ghcr.io/ljy2231/napcat-plus-beta/blobs/' + digest))
         self.assertNotIn('Authorization', conn.request.call_args.kwargs['headers'])
 
+    def test_stalled_download_retries_from_scratch_and_accepts_verified_bytes(self):
+        data = b'complete layer data'; digest = 'sha256:' + hashlib.sha256(data).hexdigest()
+        output = io.BytesIO(); calls = []; attempts = {'n': 0}
+        class Stalled:
+            status = 200
+            def getheader(self, _): return str(len(data))
+            def read1(self, n):
+                calls.append(n); raise TimeoutError('mirror stalled')
+        class Good:
+            status = 200
+            def __init__(self): self.chunks = [data[:7], data[7:], b'']
+            def getheader(self, _): return str(len(data))
+            def read1(self, n): return self.chunks.pop(0)
+        class Conn:
+            def __init__(self, *args, **kwargs): self.sock = mock.Mock()
+            def request(self, *args, **kwargs): pass
+            def getresponse(self):
+                attempts['n'] += 1
+                return Stalled() if attempts['n'] == 1 else Good()
+            def close(self): pass
+        with mock.patch.object(u.http.client, 'HTTPSConnection', Conn), mock.patch.object(u.time, 'sleep') as sleep:
+            self.assertEqual(u.proxy_download(u.BUILTIN_PROXY, 'blobs/' + digest, output, 1000, digest), len(data))
+            self.assertEqual(output.getvalue(), data)
+            sleep.assert_called_once()
+        self.assertEqual(calls, [65536])
+
+    def test_download_retries_bad_digest_then_fails_closed(self):
+        calls = []
+        def fresh(*args, **kwargs):
+            c = mock.Mock(); r = c.getresponse.return_value
+            r.status = 200; r.getheader.return_value = None
+            payload = iter([b'corrupt', b''])
+            r.read1.side_effect = lambda n: next(payload, b'')
+            calls.append(c)
+            return c
+        with mock.patch.object(u.http.client, 'HTTPSConnection', side_effect=fresh) as cls, mock.patch.object(u.time, 'sleep') as sleep, self.assertRaises(ValueError):
+            u.proxy_download(u.BUILTIN_PROXY, 'blobs/' + DIGEST, io.BytesIO(), 100, 'sha256:' + '0' * 64)
+        self.assertEqual(cls.call_count, 3)
+        self.assertEqual(sleep.call_count, 0)
+
     def test_download_rejects_digest_mismatch_redirect_and_oversize(self):
         for status, length, data, digest in [(302, None, b'', None), (200, '20', b'xx', None), (200, None, b'xx', 'sha256:' + '0' * 64)]:
             conn = mock.Mock(); response = mock.Mock(status=status)

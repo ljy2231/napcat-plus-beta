@@ -97,42 +97,67 @@ def image_digest(reference):
     return reference.split('@', 1)[1]
 
 
-def proxy_download(endpoint, object_path, output, limit, expected=None):
-    """Bounded fixed-registry GET, no redirects/auth/env proxies; hash raw bytes."""
+class _RetryableDownload(Exception):
+    pass
+
+
+def proxy_download(endpoint, object_path, output, limit, expected=None, timeout=900, attempts=3):
+    """Bounded fixed-registry GET, no redirects/auth/env proxies; hash raw bytes.
+
+    A direct mirror connection can stall or truncate a single large layer. Retry
+    from the beginning with a fresh bounded connection, discard partial bytes,
+    and only accept content whose complete SHA-256 matches the expected digest.
+    """
     if not re.fullmatch(r'(?:manifests|blobs)/sha256:[a-f0-9]{64}', object_path):
         raise ValueError('invalid fixed registry object path')
     parsed = validate_proxy_url(endpoint, 'docker')
     cls = http.client.HTTPSConnection if parsed.scheme == 'https' else http.client.HTTPConnection
-    opts = {'timeout': 20}
+    opts = {'timeout': 30}
     if parsed.scheme == 'https': opts['context'] = ssl.create_default_context()
-    conn = cls(parsed.hostname, parsed.port, **opts)
-    deadline = time.monotonic() + 300
-    try:
-        conn.request('GET', '/v2/ghcr.io/ljy2231/napcat-plus-beta/' + object_path,
-                     headers={'Accept': 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json',
-                              'Accept-Encoding': 'identity', 'User-Agent': 'napcat-plus-beta-updater'})
-        sock = conn.sock
-        response = conn.getresponse()
-        if response.status != 200: raise ValueError('proxy returned non-200; redirects/auth unsupported')
-        length = response.getheader('Content-Length')
-        if length is not None and (not length.isascii() or not length.isdigit() or int(length) > limit):
-            raise ValueError('proxy response too large')
-        total = 0; digest = hashlib.sha256()
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0: raise TimeoutError('proxy download timed out')
-            sock.settimeout(min(20, remaining))
-            chunk = response.read1(65536)
-            if not chunk: break
-            total += len(chunk)
-            if total > limit: raise ValueError('proxy response too large')
-            digest.update(chunk); output.write(chunk)
-        if expected is not None and expected != 'sha256:' + digest.hexdigest():
-            raise ValueError('proxy content digest mismatch')
-        return total
-    finally:
-        conn.close()
-
+    if not output.seekable(): attempts = 1
+    last = None
+    for attempt in range(attempts):
+        if attempt:
+            output.seek(0)
+            output.truncate(0)
+            if not isinstance(last, _RetryableDownload):
+                time.sleep(min(attempt, 5))
+        conn = cls(parsed.hostname, parsed.port, **opts)
+        deadline = time.monotonic() + timeout
+        try:
+            conn.request('GET', '/v2/ghcr.io/ljy2231/napcat-plus-beta/' + object_path,
+                         headers={'Accept': 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json',
+                                  'Accept-Encoding': 'identity', 'User-Agent': 'napcat-plus-beta-updater'})
+            sock = conn.sock
+            response = conn.getresponse()
+            if response.status != 200: raise ValueError('proxy returned non-200; redirects/auth unsupported')
+            length = response.getheader('Content-Length')
+            if length is not None and (not length.isascii() or not length.isdigit() or int(length) > limit):
+                raise ValueError('proxy response too large')
+            total = 0; digest = hashlib.sha256()
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0: raise TimeoutError('proxy download timed out')
+                sock.settimeout(min(60, remaining))
+                chunk = response.read1(65536)
+                if not chunk: break
+                total += len(chunk)
+                if total > limit: raise ValueError('proxy response too large')
+                digest.update(chunk); output.write(chunk)
+            if expected is not None and expected != 'sha256:' + digest.hexdigest():
+                raise _RetryableDownload('proxy content digest mismatch')
+            return total
+        except ValueError:
+            raise
+        except _RetryableDownload as error:
+            last = error
+        except (OSError, http.client.HTTPException) as error:
+            last = error
+        finally:
+            conn.close()
+    if isinstance(last, _RetryableDownload):
+        raise ValueError('proxy content digest mismatch')
+    raise last if last is not None else TimeoutError('proxy download timed out')
 
 def proxy_manifest(endpoint, digest):
     out = io.BytesIO()
@@ -149,7 +174,7 @@ def import_proxy_image(endpoint, official_ref):
     File names and tags are generated from validated digests, never archive paths
     supplied by a registry. No layer is extracted on the host filesystem.
     """
-    deadline = time.monotonic() + 1200
+    deadline = time.monotonic() + 3600
     digest = image_digest(official_ref)
     manifest_digest = digest
     manifest = proxy_manifest(endpoint, digest)

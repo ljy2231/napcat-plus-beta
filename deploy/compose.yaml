@@ -1,7 +1,7 @@
 name: ${COMPOSE_PROJECT_NAME:-napcat-plus-beta-dev}
 services:
   console:
-    image: napcat-plus-beta:0.6.3
+    image: napcat-plus-beta:0.6.4
     build:
       context: ..
       dockerfile: deploy/Dockerfile

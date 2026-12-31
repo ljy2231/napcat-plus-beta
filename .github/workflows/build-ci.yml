@@ -8,8 +8,16 @@ on:
     inputs:
       verify_release:
         type: boolean
-        description: Install the published Beta and test upgrading from v0.6.2
+        description: Install the published Beta and test upgrading from v0.6.3 to the current release
         default: false
+      reset_target:
+        type: string
+        description: Verify managed reset and auto-upgrade to this version (empty skips)
+        default: ''
+      reset_old:
+        type: string
+        description: Old Beta tag installed before reset verification
+        default: v0.6.2
 
 permissions:
   contents: read
@@ -23,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      NAPCAT_VERSION: 4.18.42+napcat-plus.0.6.3
+      NAPCAT_VERSION: 4.18.42+napcat-plus.0.6.4
     steps:
       - uses: actions/checkout@v5
         with:
@@ -53,6 +61,48 @@ jobs:
           path: packages/napcat-shell/dist
           retention-days: 14
           if-no-files-found: error
+
+
+  beta-reset:
+    if: github.event_name == 'workflow_dispatch' && inputs.reset_target != '' && github.repository == 'ljy2231/napcat-plus-beta'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare disposable host
+        run: |
+          set -euo pipefail
+          test ! -e /opt/napcat-plus-beta
+          test ! -e /etc/napcat-plus-beta-updater
+          sudo chown root:root /usr/local/bin
+          sudo chmod 0755 /opt /usr/local/bin
+          sudo install -d -m 0700 /opt/napcat-plus-beta
+          sudo setfacl -k /opt/napcat-plus-beta
+      - name: Install previous managed Beta from its tag
+        env:
+          OLD_TAG: ${{ inputs.reset_old }}
+        run: |
+          set -euo pipefail
+          token=$(openssl rand -hex 24)
+          echo "::add-mask::$token"
+          echo "WEBUI_TOKEN=$token" >> "$GITHUB_ENV"
+          git fetch --depth=1 origin "refs/tags/${OLD_TAG}"
+          git show FETCH_HEAD:deploy/install.sh > /tmp/install-old.sh
+          sudo env NAPCAT_PLUS_TOKEN="$token" NAPCAT_PLUS_PORT=6100 NAPCAT_PLUS_ORIGIN=http://127.0.0.1:6100 \
+            NAPCAT_PLUS_MIRROR=direct NAPCAT_PLUS_UPDATER=auto NAPCAT_PLUS_IMAGE="ghcr.io/ljy2231/napcat-plus-beta:${OLD_TAG}" \
+            bash /tmp/install-old.sh
+      - name: Verify reset prompts, backup, fresh data and auto-upgrade
+        env:
+          OLD_TAG: ${{ inputs.reset_old }}
+          TARGET_VERSION: ${{ inputs.reset_target }}
+        run: |
+          set -euo pipefail
+          sudo env OLD_TOKEN="$WEBUI_TOKEN" TARGET_VERSION="$TARGET_VERSION" OLD_TAG="$OLD_TAG" \
+            GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 .github/scripts/check-beta-reset.py
 
   beta-host:
     # An ephemeral GitHub-hosted VM only. Never run a host install on a PR runner.
@@ -86,7 +136,7 @@ jobs:
           sudo setfacl -k /opt/napcat-plus-beta
           token=$(openssl rand -hex 24)
           echo "::add-mask::$token"
-          image=ghcr.io/ljy2231/napcat-plus-beta:v0.6.2
+          image=ghcr.io/ljy2231/napcat-plus-beta:v0.6.3
           if [[ "$LIVE" == true && "$MODE" == auto ]]; then image=''; fi
           mode=auto
           if [[ "$MODE" == retrofit ]]; then mode=off; fi
