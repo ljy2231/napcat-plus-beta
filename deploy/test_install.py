@@ -123,7 +123,7 @@ class InstallerTests(unittest.TestCase):
         mock = self.root / "mock-command"
         mock.write_text(MOCK, encoding="utf-8")
         mock.chmod(0o755)
-        for name in ("docker", "curl", "ss", "hostname", "sleep", "python3"):
+        for name in ("docker", "curl", "ss", "hostname", "sleep", "python3", "systemctl"):
             (self.bin / name).symlink_to(mock)
         self.mock = mock
         self.log = self.root / "commands.jsonl"
@@ -324,7 +324,9 @@ class InstallerTests(unittest.TestCase):
         state, etc = self.root/'state', self.root/'managed'
         existing = {f:f.read_bytes() for f in [state/'committed.json',state/'status.json',etc/'policy.json',self.install/'compose.yaml']}
         result, calls, _ = self.run_installer(script, input_text='n\ny\n')
-        self.assertEqual((result.returncode,calls), (0,[]))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(any(c[:3] == ['python3', '-I', '-'] for c in calls))
+        self.assertFalse(any(c[0] in ('docker', 'systemctl') for c in calls))
         with (state/'lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             result, calls, _ = self.run_installer(script, tty_answers=('n','y',''))

@@ -17,9 +17,14 @@ import urllib.request
 if os.getenv('GITHUB_ACTIONS') != 'true' or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted':
     raise SystemExit('Run only through the disposable beta-reset job')
 target = os.environ['TARGET_VERSION']
+mode = os.environ.get('RESET_MODE', 'reset')
+keep = mode == 'keep'
 mirror_choice = os.environ.get('RESET_MIRROR', '')
 root = Path('/opt/napcat-plus-beta')
 origin = 'http://127.0.0.1:6100'
+
+if keep:
+    assert Path('/etc/napcat-plus-beta-updater/compose.json').exists(), 'keep mode requires a managed deployment'
 
 markers = ('qq', 'config', 'plugins')
 for name in markers:
@@ -67,8 +72,12 @@ def feed_terminal():
                         os.write(master, b'\n')
                         port_answered = True
                     elif '检测到已有配置，是否保留现有配置文件？（Y/n）' in text:
-                        os.write(master, b'n\n')
-                        stage = 1
+                        if keep:
+                            os.write(master, b'Y\n')
+                            stage = 4
+                        else:
+                            os.write(master, b'n\n')
+                            stage = 1
                 elif stage == 1 and '确定要重置所有配置吗？当前操作无法回滚！ (N/y)' in text:
                     os.write(master, b'y\n')
                     stage = 2
@@ -125,25 +134,35 @@ if process.returncode != 0:
 if mirror_choice and '使用镜像站：' not in combined:
     fail('Mirror path was not exercised during reset')
 
-new_token = None
-for line in combined.splitlines():
-    match = re.fullmatch(r'WebUI Token: ([a-f0-9]+)', line.strip())
-    if match:
-        new_token = match.group(1)
-if not new_token or new_token == old_token:
-    fail('Reset did not print a fresh WebUI token')
-new_env = (root / '.env').read_text()
-if f'WEBUI_TOKEN={new_token}' not in new_env or new_env.encode() == old_env:
-    fail('New token was not persisted in .env')
+if keep:
+    new_token = old_token
+    if (root / '.env').read_bytes() != old_env:
+        fail('Keep mode changed .env')
+    for name in markers:
+        if not (root / name / 'reset-marker').exists():
+            fail('Keep mode did not preserve ' + name)
+    if list(root.glob('.reset-backup-*')):
+        fail('Keep mode unexpectedly created a reset backup')
+else:
+    new_token = None
+    for line in combined.splitlines():
+        match = re.fullmatch(r'WebUI Token: ([a-f0-9]+)', line.strip())
+        if match:
+            new_token = match.group(1)
+    if not new_token or new_token == old_token:
+        fail('Reset did not print a fresh WebUI token')
+    new_env = (root / '.env').read_text()
+    if f'WEBUI_TOKEN={new_token}' not in new_env or new_env.encode() == old_env:
+        fail('New token was not persisted in .env')
 
-backups = list(root.glob('.reset-backup-*'))
-if not backups:
-    fail('Reset backup directory was not created')
-if not any((backup / name / 'reset-marker').exists() for backup in backups for name in markers):
-    fail('Old data was not preserved in the reset backup')
-for name in markers:
-    if (root / name / 'reset-marker').exists():
-        fail('Old marker survived reset in ' + name)
+    backups = list(root.glob('.reset-backup-*'))
+    if not backups:
+        fail('Reset backup directory was not created')
+    if not any((backup / name / 'reset-marker').exists() for backup in backups for name in markers):
+        fail('Old data was not preserved in the reset backup')
+    for name in markers:
+        if (root / name / 'reset-marker').exists():
+            fail('Old marker survived reset in ' + name)
 
 for _ in range(30):
     health = subprocess.run(['docker', 'inspect', '--format', '{{.State.Health.Status}}', 'napcat-plus-beta'],
@@ -165,6 +184,9 @@ if committed.get('version') != target:
 status = json.loads((state / 'status.json').read_text())
 if status.get('phase') not in ('idle', 'succeeded'):
     fail('Updater did not finish cleanly: ' + str(status.get('phase')))
+host_program = Path('/usr/local/libexec/napcat-plus-beta-updater/updater.py')
+if '_RetryableDownload' not in host_program.read_text():
+    fail('Host updater program was not refreshed')
 
 
 def api(route, body=None, credential=None, timeout=50):
@@ -214,5 +236,9 @@ ip_line = next((line for line in lines if line.startswith('IP 地址 ')), '')
 if not (('***.*** (' in ip_line or ':*:*:*:*:* (' in ip_line) and ip_line.endswith(')')):
     fail('Masked IP/country missing after reset: ' + ip_line)
 
-print(f'Verified managed reset and auto-upgrade: {os.environ.get("OLD_TAG", "old")} -> {target}')
-print('Verified keep/reset prompts, backup, fresh token, updater baseline, versioned title (0.6.4+) and masked IP country.')
+if keep:
+    print(f'Verified managed keep-config upgrade: {os.environ.get("OLD_TAG", "old")} -> {target}')
+    print('Verified Y preserve prompt, unchanged data/token, refreshed host updater, baseline, versioned title and masked IP country.')
+else:
+    print(f'Verified managed reset and auto-upgrade: {os.environ.get("OLD_TAG", "old")} -> {target}')
+    print('Verified keep/reset prompts, backup, fresh token, refreshed host updater, baseline, versioned title (0.6.4+) and masked IP country.')

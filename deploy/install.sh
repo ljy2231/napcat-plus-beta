@@ -118,6 +118,200 @@ fi
 UPDATER="${NAPCAT_PLUS_UPDATER:-auto}"
 [[ "$UPDATER" == auto || "$UPDATER" == off ]] || fail 'NAPCAT_PLUS_UPDATER 仅支持 auto 或 off。'
 
+run_beta_upgrade() {
+  python3 -I - "$IMAGE" "$BETA_SETUP" <<'PY_UPGRADE'
+import base64, json, os, re, subprocess, sys, time, zlib
+from pathlib import Path
+
+image = sys.argv[1]
+target = image.split(':v', 1)[1]
+state = Path('/var/lib/napcat-plus-beta-updater')
+socket = '/run/napcat-plus-beta-updater/updater.sock'
+
+
+def semver(value):
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', value):
+        raise ValueError('invalid version')
+    return tuple(int(x) for x in value.split('.'))
+
+
+def refresh_host_updater():
+    """Refresh the host updater program from this installer's embedded bundle.
+
+    The running service keeps the old module loaded until it is stopped; the
+    next socket activation then loads the reviewed version with retry support.
+    Existing policy, baseline, compose and data are untouched.
+    """
+    program = Path('/usr/local/libexec/napcat-plus-beta-updater')
+    if not program.is_dir() or program.is_symlink():
+        return
+    try:
+        setup = zlib.decompress(base64.b64decode(sys.argv[2], validate=True)).decode('utf8')
+        match = re.search(r"^BETA_HOST_FILES='([^']+)'$", setup, re.M)
+        if not match:
+            raise ValueError('host files missing')
+        files = json.loads(zlib.decompress(base64.b64decode(match.group(1), validate=True)))
+        for name in ('updater.py', 'prepare.py'):
+            content = files.get(name)
+            target = program / name
+            if not isinstance(content, str) or not target.is_file() or target.is_symlink():
+                raise ValueError('unexpected host program layout: ' + name)
+            temporary = program / (name + '.new')
+            temporary.write_text(content, encoding='utf8')
+            temporary.chmod(0o644)
+            os.replace(temporary, target)
+    except Exception as error:
+        print('提示：未刷新宿主更新器程序（' + str(error) + '），继续使用当前程序。', file=sys.stderr)
+        return
+    subprocess.run(['systemctl', 'stop', 'napcat-plus-beta-updater.service'], capture_output=True, text=True, timeout=30)
+    print('已刷新宿主更新器程序；下一次请求将加载新版本。', flush=True)
+
+
+class UpdaterHTTPError(Exception):
+    def __init__(self, code, data):
+        self.code = code
+        self.data = data if isinstance(data, dict) else {}
+        super().__init__('updater HTTP ' + str(code))
+
+    def detail(self):
+        return str(self.data.get('error') or self.data.get('message') or '')
+
+
+def call(method, path, body=None, max_time=25):
+    command = ['curl', '--noproxy', '*', '-sS', '--max-time', str(max_time), '--unix-socket', socket,
+               '-X', method, '-w', '\n%{http_code}']
+    if body is not None:
+        command += ['-H', 'Content-Type: application/json', '--data-binary', json.dumps(body)]
+    command += ['http://localhost' + path]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=max_time + 10)
+    if result.returncode:
+        raise RuntimeError('更新器连接失败：' + path)
+    text, _, code = result.stdout.rpartition('\n')
+    if not code.isdigit():
+        raise RuntimeError('更新器响应无效：' + path)
+    try:
+        data = json.loads(text) if text else {}
+    except Exception:
+        raise RuntimeError('更新器响应无效：' + path)
+    if int(code) not in (200, 202):
+        raise UpdaterHTTPError(int(code), data)
+    return data
+
+
+def get_status():
+    last_error = None
+    for _ in range(8):
+        try:
+            return call('GET', '/status')
+        except UpdaterHTTPError:
+            raise
+        except Exception as error:
+            last_error = error
+            time.sleep(2)
+    raise RuntimeError('无法读取更新器状态：' + str(last_error))
+
+
+def container_version():
+    info = subprocess.run(['docker', 'inspect', '--format', '{{json .Config.Env}}', 'napcat-plus-beta'],
+                          capture_output=True, text=True, timeout=20)
+    if info.returncode:
+        return None
+    try:
+        env = json.loads(info.stdout)
+    except Exception:
+        return None
+    versions = [x for x in env if isinstance(x, str) and x.startswith('NAPCAT_PLUS_VERSION=')]
+    return versions[0].split('=', 1)[1] if len(versions) == 1 else None
+
+
+try:
+    old = json.loads((state / 'committed.json').read_text())['version']
+    if semver(old) >= semver(target):
+        print('当前镜像版本不低于目标版本：', old)
+        raise SystemExit(0)
+    deadline = time.monotonic() + 900
+    while True:
+        status = get_status()
+        phase = status.get('phase')
+        if phase in ('idle', 'succeeded', 'failed'):
+            break
+        if phase == 'rate_limited':
+            retry = status.get('retryAt')
+            if isinstance(retry, (int, float)) and retry > time.time() and retry - time.time() < 120:
+                time.sleep(min(5, retry - time.time() + 1))
+                continue
+            raise RuntimeError('更新器暂时限流，请稍后在网页重试')
+        if phase == 'blocked':
+            raise RuntimeError('更新器需要管理员处理，请检查宿主状态')
+        if time.monotonic() > deadline:
+            raise TimeoutError('等待更新器空闲超时')
+        time.sleep(3)
+    refresh_host_updater()
+    preview = None
+    preview_deadline = time.monotonic() + 120
+    while time.monotonic() < preview_deadline:
+        try:
+            preview = call('GET', '/preview', max_time=60)
+            break
+        except UpdaterHTTPError as error:
+            if error.code == 429:
+                time.sleep(6)
+                continue
+            if error.code >= 500:
+                time.sleep(5)
+                continue
+            raise RuntimeError('更新预检被拒绝（HTTP ' + str(error.code) + '）：' + error.detail())
+        except Exception:
+            time.sleep(3)
+    if preview is None:
+        raise RuntimeError('更新器预检暂时不可用（已重试）；请稍后在网页重试')
+    if preview.get('version') != target:
+        raise RuntimeError('最新发布版本 ' + str(preview.get('version')) + ' 与安装目标 ' + target + ' 不一致；配置已重置，请在发布后用网页更新')
+    accepted = False
+    post_deadline = time.monotonic() + 120
+    while time.monotonic() < post_deadline:
+        try:
+            result = call('POST', '/update', {'source': 'ghcr', 'expectedVersion': target, 'expectedDigest': preview['digest']})
+            accepted = result.get('accepted') is True
+            break
+        except UpdaterHTTPError as error:
+            if error.code in (409, 429, 500, 503):
+                time.sleep(8 if error.code == 429 else 4)
+                continue
+            raise RuntimeError('更新请求被拒绝（HTTP ' + str(error.code) + '）：' + error.detail())
+        except Exception:
+            time.sleep(3)
+    if not accepted:
+        raise RuntimeError('更新器未接受请求')
+    last = None
+    while time.monotonic() < deadline:
+        status = get_status()
+        phase = status.get('phase')
+        if phase != last:
+            print('更新阶段：', phase, flush=True)
+            last = phase
+        if phase == 'succeeded':
+            if container_version() == target:
+                break
+            time.sleep(2)
+            continue
+        if phase in ('failed', 'blocked', 'rate_limited'):
+            raise RuntimeError('更新失败：' + str(status.get('message', phase)))
+        time.sleep(3)
+    else:
+        raise TimeoutError('更新超时')
+    if container_version() != target:
+        raise RuntimeError('升级后的容器版本与目标不一致')
+    print('✅ 已升级到 Napcat-Plus-Beta V' + target)
+except SystemExit:
+    raise
+except Exception as error:
+    print('升级未完成：' + str(error), file=sys.stderr)
+    print('升级未完成；请刷新网页，在“关于与版本”中重试更新，或检查宿主更新器日志。', file=sys.stderr)
+    raise SystemExit(1)
+PY_UPGRADE
+}
+
 MANAGED=0 RESET=0 LOCKED=0
 say "=== Napcat-Plus Beta 一键安装 ==="
 lock_beta() {
@@ -156,7 +350,14 @@ if (( RESET )); then
   unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH
   export DOCKER_CONFIG=/root/.docker DOCKER_CONTEXT=default
 elif (( MANAGED )); then
-  say '保留现有受管配置，不重建容器。更新请使用 WebUI。'
+  [[ "$IMAGE" =~ ^ghcr\.io/ljy2231/napcat-plus-beta:v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail '受管升级仅接受官方 Beta 版本镜像。'
+  [[ $EUID == 0 ]] || fail '受管升级需要 root。'
+  command -v python3 >/dev/null || fail '受管升级需要 Python 3。'
+  command -v curl >/dev/null || fail '受管升级需要 curl。'
+  command -v systemctl >/dev/null || fail '受管升级需要 systemd。'
+  say "保留现有配置；将由安装脚本通过宿主更新器升级到 V${IMAGE##*:v}（Token、QQ 数据、配置和插件不变）..."
+  run_beta_upgrade
+  say '升级流程已完成，请继续使用原 WebUI Token 登录。'
   exit 0
 fi
 
@@ -555,168 +756,9 @@ except Exception as error:
 PY_RESET
   if (( MANAGED )); then
     say "正在通过网页更新器完成升级到 ${IMAGE##*:v} ..."
-    python3 -I - "$IMAGE" <<'PY_UPGRADE'
-import json, re, subprocess, sys, time
-from pathlib import Path
-
-image = sys.argv[1]
-target = image.split(':v', 1)[1]
-state = Path('/var/lib/napcat-plus-beta-updater')
-socket = '/run/napcat-plus-beta-updater/updater.sock'
-
-
-def semver(value):
-    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', value):
-        raise ValueError('invalid version')
-    return tuple(int(x) for x in value.split('.'))
-
-
-class UpdaterHTTPError(Exception):
-    def __init__(self, code, data):
-        self.code = code
-        self.data = data if isinstance(data, dict) else {}
-        super().__init__('updater HTTP ' + str(code))
-
-    def detail(self):
-        return str(self.data.get('error') or self.data.get('message') or '')
-
-
-def call(method, path, body=None, max_time=25):
-    command = ['curl', '--noproxy', '*', '-sS', '--max-time', str(max_time), '--unix-socket', socket,
-               '-X', method, '-w', '\n%{http_code}']
-    if body is not None:
-        command += ['-H', 'Content-Type: application/json', '--data-binary', json.dumps(body)]
-    command += ['http://localhost' + path]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=max_time + 10)
-    if result.returncode:
-        raise RuntimeError('更新器连接失败：' + path)
-    text, _, code = result.stdout.rpartition('\n')
-    if not code.isdigit():
-        raise RuntimeError('更新器响应无效：' + path)
-    try:
-        data = json.loads(text) if text else {}
-    except Exception:
-        raise RuntimeError('更新器响应无效：' + path)
-    if int(code) not in (200, 202):
-        raise UpdaterHTTPError(int(code), data)
-    return data
-
-
-def get_status():
-    last_error = None
-    for _ in range(8):
-        try:
-            return call('GET', '/status')
-        except UpdaterHTTPError:
-            raise
-        except Exception as error:
-            last_error = error
-            time.sleep(2)
-    raise RuntimeError('无法读取更新器状态：' + str(last_error))
-
-
-def container_version():
-    info = subprocess.run(['docker', 'inspect', '--format', '{{json .Config.Env}}', 'napcat-plus-beta'],
-                          capture_output=True, text=True, timeout=20)
-    if info.returncode:
-        return None
-    try:
-        env = json.loads(info.stdout)
-    except Exception:
-        return None
-    versions = [x for x in env if isinstance(x, str) and x.startswith('NAPCAT_PLUS_VERSION=')]
-    return versions[0].split('=', 1)[1] if len(versions) == 1 else None
-
-
-try:
-    old = json.loads((state / 'committed.json').read_text())['version']
-    if semver(old) >= semver(target):
-        print('当前镜像已是目标版本：', old)
-        raise SystemExit(0)
-    deadline = time.monotonic() + 900
-    while True:
-        status = get_status()
-        phase = status.get('phase')
-        if phase in ('idle', 'succeeded', 'failed'):
-            break
-        if phase == 'rate_limited':
-            retry = status.get('retryAt')
-            if isinstance(retry, (int, float)) and retry > time.time() and retry - time.time() < 120:
-                time.sleep(min(5, retry - time.time() + 1))
-                continue
-            raise RuntimeError('更新器暂时限流，请稍后在网页重试')
-        if phase == 'blocked':
-            raise RuntimeError('更新器需要管理员处理，请检查宿主状态')
-        if time.monotonic() > deadline:
-            raise TimeoutError('等待更新器空闲超时')
-        time.sleep(3)
-    preview = None
-    preview_deadline = time.monotonic() + 120
-    while time.monotonic() < preview_deadline:
-        try:
-            preview = call('GET', '/preview', max_time=60)
-            break
-        except UpdaterHTTPError as error:
-            if error.code == 429:
-                time.sleep(6)
-                continue
-            if error.code >= 500:
-                time.sleep(5)
-                continue
-            raise RuntimeError('更新预检被拒绝（HTTP ' + str(error.code) + '）：' + error.detail())
-        except Exception:
-            time.sleep(3)
-    if preview is None:
-        raise RuntimeError('更新器预检暂时不可用（已重试）；请稍后在网页重试')
-    if preview.get('version') != target:
-        raise RuntimeError('最新发布版本 ' + str(preview.get('version')) + ' 与安装目标 ' + target + ' 不一致；配置已重置，请在发布后用网页更新')
-    accepted = False
-    post_deadline = time.monotonic() + 120
-    while time.monotonic() < post_deadline:
-        try:
-            result = call('POST', '/update', {'source': 'ghcr', 'expectedVersion': target, 'expectedDigest': preview['digest']})
-            accepted = result.get('accepted') is True
-            break
-        except UpdaterHTTPError as error:
-            if error.code in (409, 429, 500, 503):
-                time.sleep(8 if error.code == 429 else 4)
-                continue
-            raise RuntimeError('更新请求被拒绝（HTTP ' + str(error.code) + '）：' + error.detail())
-        except Exception:
-            time.sleep(3)
-    if not accepted:
-        raise RuntimeError('更新器未接受请求')
-    last = None
-    while time.monotonic() < deadline:
-        status = get_status()
-        phase = status.get('phase')
-        if phase != last:
-            print('更新阶段：', phase, flush=True)
-            last = phase
-        if phase == 'succeeded':
-            if container_version() == target:
-                break
-            time.sleep(2)
-            continue
-        if phase in ('failed', 'blocked', 'rate_limited'):
-            raise RuntimeError('更新失败：' + str(status.get('message', phase)))
-        time.sleep(3)
-    else:
-        raise TimeoutError('更新超时')
-    if container_version() != target:
-        raise RuntimeError('升级后的容器版本与目标不一致')
-    print('✅ 已升级到 Napcat-Plus-Beta V' + target)
-except SystemExit:
-    raise
-except Exception as error:
-    print('升级未完成：' + str(error), file=sys.stderr)
-    print('配置已重置；请刷新网页，在“关于与版本”中重试更新，或检查宿主更新器日志。', file=sys.stderr)
-    raise SystemExit(1)
-PY_UPGRADE
-    say '请重新扫码登录。'
-  else
-    say '请重新扫码登录。'
+    run_beta_upgrade
   fi
+  say '请重新扫码登录。'
 else
 render_compose > "$DIR/compose.yaml"
 say "启动容器 ..."
