@@ -187,16 +187,17 @@ if api('Console/update/check', credential=credential).get('currentVersion') != t
 
 config = api('Console/status-display', credential=credential)
 expected_title = 'Napcat-Plus-Beta V' + target
-if config.get('title') != expected_title:
+versioned_title = tuple(int(x) for x in target.split('.')) >= (0, 6, 4)
+if versioned_title and config.get('title') != expected_title:
     fail('Default status title is not versioned: ' + str(config.get('title')))
 preview = api('Console/status-display/preview', {**config, 'showPublicIp': True, 'maskPublicIp': True},
               credential=credential, timeout=30)
 lines = preview['text'].splitlines()
-if lines[0] != expected_title:
+if versioned_title and lines[0] != expected_title:
     fail('Preview title is not versioned')
 ip_line = next((line for line in lines if line.startswith('IP 地址 ')), '')
 if not (('***.*** (' in ip_line or ':*:*:*:*:* (' in ip_line) and ip_line.endswith(')')):
     fail('Masked IP/country missing after reset: ' + ip_line)
 
 print(f'Verified managed reset and auto-upgrade: {os.environ.get("OLD_TAG", "old")} -> {target}')
-print('Verified keep/reset prompts, backup, fresh token, updater baseline, versioned title and masked IP country.')
+print('Verified keep/reset prompts, backup, fresh token, updater baseline, versioned title (0.6.4+) and masked IP country.')

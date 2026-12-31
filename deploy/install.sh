@@ -218,7 +218,7 @@ cd "$DIR"
 
 ENV_FILE="$DIR/.env"
 if (( RESET )); then
-  say '清空配置文件...（将在镜像及部署校验通过后执行）'
+  say '清空配置文件...'
 elif [[ -f "$ENV_FILE" ]]; then
   say "已保留现有配置。"
   read_existing_env
